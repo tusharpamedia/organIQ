@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from intelligence.models import Client, Property
+from intelligence.models import Client, Property, WorkspaceRole
 from intelligence.providers import SourceError, gsc_token, sites
 
 
@@ -44,6 +44,9 @@ class Command(BaseCommand):
         with transaction.atomic():
             client, _ = Client.objects.get_or_create(name=o["client"])
             client.members.add(user)
+            WorkspaceRole.objects.get_or_create(
+                client=client, user=user, defaults={"role": "admin"}
+            )
             p, created = Property.objects.get_or_create(
                 client=client,
                 site=o["site"],

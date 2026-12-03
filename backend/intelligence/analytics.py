@@ -7,9 +7,9 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.core.cache import cache
-from django.db.models import Max, Sum
+from django.db.models import Max, Q, Sum
 
-from .models import Fact, Market, Partition, PreparedReport
+from .models import Fact, Market, Partition, PreparedReport, Section
 
 MEASURES = {"c": Sum("clicks"), "i": Sum("impressions"), "p": Sum("position_sum")}
 METHOD = (
@@ -20,11 +20,12 @@ METHOD = (
 )
 
 
-def default_filters(prop):
-    cache_key = f"organiq:last-day:{prop.pk}:{prop.generation}"
+def default_filters(prop, search_type=None):
+    search_type = search_type or (prop.search_types or ["web"])[0]
+    cache_key = f"organiq:last-day:{prop.pk}:{prop.generation}:{search_type}"
     last = cache.get(cache_key)
     if last is None:
-        last = Partition.objects.filter(prop=prop, search_type="web").aggregate(
+        last = Partition.objects.filter(prop=prop, search_type=search_type).aggregate(
             last=Max("day")
         )["last"]
         if last:
@@ -36,7 +37,7 @@ def default_filters(prop):
         "start": last - timedelta(days=27),
         "end": last,
         "comparison": "previous",
-        "search_type": "web",
+        "search_type": search_type,
         "brand": "all",
         "country": "",
         "device": "",
@@ -85,13 +86,45 @@ def range_pair(f):
     return (start, end), (start - shift, end - shift)
 
 
+def comparison_windows(f):
+    period, prior = range_pair(f)
+    if f["comparison"] != "weekday":
+        return [prior]
+    stride = timedelta(weeks=((period[1] - period[0]).days // 7 + 1))
+    return [(period[0] - stride * i, period[1] - stride * i) for i in range(1, 5)]
+
+
+def date_predicate(periods, field):
+    windows = periods if isinstance(periods, list) else [periods]
+    result = Q()
+    for window in windows:
+        result |= Q(**{field + "__range": window})
+    return result
+
+
+def section_predicate(section):
+    result = Q()
+    while section:
+        if section.kind == "prefix":
+            result &= Q(page__startswith=section.definition)
+        elif section.kind == "regex":
+            result &= Q(page__regex=section.definition)
+        else:
+            result &= Q(page__in=section.definition.splitlines())
+        section = section.parent
+    return result
+
+
 def scoped(prop, f, period, detail):
     qs = Fact.objects.filter(
+        date_predicate(period, "partition__day"),
         partition__prop=prop,
         partition__search_type=f["search_type"],
-        partition__day__range=period,
         detail=detail,
     )
+    if f.get("section"):
+        section = Section.objects.get(prop=prop, pk=f["section"])
+        qs = qs.filter(section_predicate(section))
     for key in ("country", "device"):
         if f[key]:
             qs = qs.filter(**{key: f[key]})
@@ -116,7 +149,7 @@ def paged(rows, f):
 
 def coverage(prop, f, period):
     return Partition.objects.filter(
-        prop=prop, search_type=f["search_type"], day__range=period
+        date_predicate(period, "day"), prop=prop, search_type=f["search_type"]
     ).count()
 
 
@@ -158,6 +191,7 @@ def market_data(prop, f):
         f["country"] in ("", "ind")
         and f["search_type"] == "web"
         and not f["device"]
+        and not f.get("section")
         and not f["landing"]
         and not payload.get("use_similar_keywords")
     ):
@@ -250,7 +284,7 @@ def intentions(term):
     return "Unclassified"
 
 
-def ranked(current, previous, field, comparable):
+def ranked(current, previous, field, comparable, divisor=1):
     now = {r[field]: r for r in current.values(field).annotate(**MEASURES)}
     before = (
         {r[field]: r for r in previous.values(field).annotate(**MEASURES)}
@@ -267,6 +301,8 @@ def ranked(current, previous, field, comparable):
     for name, r in now.items():
         m = measured(r)
         old = measured(before[name]) if name in before else None
+        if old and divisor > 1:
+            old["clicks"] /= divisor
         pos = m["position"]
         delta = m["clicks"] - old["clicks"] if old else None
         move = (
@@ -460,16 +496,22 @@ def alerts_for(trend, comparisons, selected):
 
 
 def build_report(prop, f, module):
-    period, prior = range_pair(f)
+    period, _ = range_pair(f)
+    prior = comparison_windows(f)
     days = (period[1] - period[0]).days + 1
     n = coverage(prop, f, period)
     b = coverage(prop, f, prior) if f["comparison"] != "none" else 0
-    comparable = n == b == days and f["comparison"] != "none"
-    detail = bool(f["keyword"] or f["landing"] or f["brand"] != "all")
+    comparable = n == days and b == days * len(prior) and f["comparison"] != "none"
+    detail = bool(
+        f.get("section") or f["keyword"] or f["landing"] or f["brand"] != "all"
+    )
     now = scoped(prop, f, period, detail)
     previous = scoped(prop, f, prior, detail)
     total = overview_data(now, n)
     baseline = overview_data(previous, b) if comparable else None
+    if baseline and len(prior) > 1:
+        for key in ("clicks", "impressions"):
+            baseline[key] /= len(prior)
     diffs = {
         k: round(total[k] - baseline[k], 3)
         if baseline and total[k] is not None and baseline[k] is not None
@@ -479,8 +521,11 @@ def build_report(prop, f, module):
     result = {
         "start": str(period[0]),
         "end": str(period[1]),
-        "prior_start": str(prior[0]),
-        "prior_end": str(prior[1]),
+        "prior_start": str(prior[-1][0]),
+        "comparison_windows": [[str(a), str(b)] for a, b in prior]
+        if f["comparison"] != "none"
+        else [],
+        "prior_end": str(prior[0][1]),
         "days": days,
         "coverage": n,
         "baseline_coverage": b,
@@ -514,12 +559,12 @@ def build_report(prop, f, module):
     if module == "market":
         return {**result, "market": mkt}
     keywords = (
-        ranked(current_detail, previous_detail, "keyword", comparable)
+        ranked(current_detail, previous_detail, "keyword", comparable, len(prior))
         if module != "pages"
         else []
     )
     pages = (
-        ranked(current_detail, previous_detail, "page", comparable)
+        ranked(current_detail, previous_detail, "page", comparable, len(prior))
         if module not in ("keywords", "forecast")
         else []
     )

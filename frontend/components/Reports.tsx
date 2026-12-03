@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
+  ReferenceLine,
   AreaChart,
   Area,
   CartesianGrid,
@@ -69,7 +70,10 @@ export function Blank({ children }: { children: React.ReactNode }) {
 function Metrics({ r }: { r: Report }) {
   return (
     <div className="kpi-grid">
-      {cards.map(({ key, title, Icon, unit, note }, idx) => {
+      {(r.kpis
+        ? r.kpis.flatMap((k) => cards.filter((c) => c.key === k))
+        : cards
+      ).map(({ key, title, Icon, unit, note }, idx) => {
         const value = r.metrics[key],
           diff = r.changes[key];
         return (
@@ -167,6 +171,19 @@ function Chart({ r }: { r: Report }) {
                 tickLine={false}
               />
               <Tooltip />
+              {r.markers?.map((m) => (
+                <ReferenceLine
+                  key={m.id}
+                  x={m.day}
+                  stroke="#98602d"
+                  strokeDasharray="4 3"
+                  label={{
+                    value: m.title,
+                    position: "insideTopLeft",
+                    fontSize: 11,
+                  }}
+                />
+              ))}
               <Area
                 name={cards.find((c) => c.key === metric)?.title}
                 type="linear"
@@ -351,13 +368,16 @@ function ClickChange({
 function Overview({
   r,
   navigate,
+  insights,
 }: {
   r: Report;
+  insights: ReactNode;
   navigate: (s: string) => void;
 }) {
   return (
     <>
       <Metrics r={r} />
+      {insights}
       <ClickChange r={r} navigate={navigate} />
       <div className="columns">
         <Chart r={r} />
@@ -588,9 +608,11 @@ export function Reports({
   options,
   update,
   navigate,
+  insights,
 }: {
   id: string;
   r: Report;
+  insights?: ReactNode;
   options: Filters;
   update: (x: Filters) => void;
   navigate: (s: string) => void;
@@ -606,6 +628,12 @@ export function Reports({
         </span>
         <span>{r.detail ? "Reported query/page rows" : "Property totals"}</span>
       </div>
+      {r.comparison_windows && r.comparison_windows.length > 1 && (
+        <p className="notice">
+          Baseline is the mean of four weekday-aligned windows:{" "}
+          {r.comparison_windows.map((w) => w.join(" – ")).join(" / ")}.
+        </p>
+      )}
       {r.baseline_coverage > 0 && !r.comparable && (
         <p className="notice">
           Period comparisons need complete coverage in both windows.
@@ -618,7 +646,7 @@ export function Reports({
         </p>
       )}
       {id === "overview" ? (
-        <Overview r={r} navigate={navigate} />
+        <Overview r={r} navigate={navigate} insights={insights} />
       ) : id === "market" ? (
         <MarketReport r={r} />
       ) : id === "forecast" ? (

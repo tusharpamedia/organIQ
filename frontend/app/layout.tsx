@@ -3,6 +3,7 @@ import { Providers } from "../components/Providers";
 import "./globals.css";
 import "./report.css";
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: "OrganIQ | Search intelligence",
   description:
     "Organic performance, market demand and evidence-led growth opportunities.",

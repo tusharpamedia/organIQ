@@ -5,6 +5,7 @@ from pathlib import Path
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
+from celery.schedules import crontab
 
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
@@ -83,7 +84,14 @@ CELERY_BROKER_URL = REDIS_URL
 CELERY_BROKER_CONNECTION_TIMEOUT = 3
 CELERY_TASK_PUBLISH_RETRY = False
 CELERY_BEAT_SCHEDULE = {
-    "daily-refresh": {"task": "intelligence.tasks.refresh_all", "schedule": 86400}
+    "daily-refresh": {
+        "task": "intelligence.tasks.refresh_all",
+        "schedule": crontab(hour=1, minute=30),
+    },
+    "morning-brief": {
+        "task": "intelligence.tasks.morning_briefs",
+        "schedule": crontab(hour=3, minute=0),
+    },
 }
 CELERY_TASK_IGNORE_RESULT = True
 USE_TZ = True
@@ -102,7 +110,11 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
-    "DEFAULT_THROTTLE_RATES": {"login": "10/min", "refresh": "6/hour"},
+    "DEFAULT_THROTTLE_RATES": {
+        "login": "10/min",
+        "refresh": "6/hour",
+        "insights": "30/hour",
+    },
 }
 SPECTACULAR_SETTINGS = {
     "TITLE": "OrganIQ Search Intelligence",
@@ -111,3 +123,6 @@ SPECTACULAR_SETTINGS = {
     "SWAGGER_UI_DIST": "SIDECAR",
     "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
 }
+
+ANTHROPIC_API = os.getenv("ANTHROPIC_API", "").strip()
+INSIGHT_MODEL = "claude-sonnet-5"

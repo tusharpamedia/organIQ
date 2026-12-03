@@ -359,3 +359,58 @@
     max-width: 90%;
   }
 }
+.workspace-tools {
+  display: grid;
+  gap: 1rem;
+}
+.workspace-tools details {
+  margin: 0.8rem 0;
+}
+.workspace-tools summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.4rem 0;
+}
+.workspace-tools pre,
+.case-answer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workspace-tools pre {
+  max-height: 16rem;
+  overflow: auto;
+}
+.workspace-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: end;
+  gap: 0.9rem;
+  margin: 1rem 0;
+}
+.workspace-form label {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  color: #435269;
+}
+.workspace-form label:has(textarea),
+.workspace-form .notice {
+  grid-column: 1/-1;
+}
+.workspace-form textarea {
+  border: 1px solid var(--line);
+  padding: 0.6rem;
+  border-radius: 0.5rem;
+  font: inherit;
+}
+.workspace-form small,
+.workspace-tools small {
+  color: #586779;
+}
+.workspace-tools .panel p {
+  margin: 0.65rem 0;
+}
+.oq-sidebar,
+.oq-drawer-inner {
+  overflow-y: auto;
+}

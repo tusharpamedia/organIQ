@@ -8,11 +8,15 @@ export default function FilterBar({
   setSite,
   values,
   apply,
+  latest,
+  sections,
 }: {
   sites: Site[];
   site: Site;
   setSite: (id: number) => void;
   values: Filters;
+  latest: Record<string, string>;
+  sections: { id: number; name: string; version: number }[];
   apply: (f: Filters) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -81,6 +85,42 @@ export default function FilterBar({
             setOpen(false);
           }}
         >
+          <label>
+            Reporting period
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                const end = latest[draft.search_type || site.types[0]];
+                if (!end || !e.target.value) return;
+                const d = new Date(end + "T12:00:00Z");
+                d.setUTCDate(d.getUTCDate() - Number(e.target.value) + 1);
+                setDraft({
+                  ...draft,
+                  start: d.toISOString().slice(0, 10),
+                  end,
+                });
+              }}
+            >
+              <option value="">Choose dates</option>
+              <option value="1">Last complete day</option>
+              <option value="7">Trailing 7 days</option>
+              <option value="28">Trailing 28 days</option>
+            </select>
+          </label>
+          <label>
+            Section
+            <select
+              value={draft.section || ""}
+              onChange={(e) => change("section", e.target.value)}
+            >
+              <option value="">Entire property</option>
+              {sections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} · v{s.version}
+                </option>
+              ))}
+            </select>
+          </label>
           {(["start", "end"] as const).map((k) => (
             <label key={k}>
               {k === "start" ? "From" : "Through"}
@@ -94,6 +134,7 @@ export default function FilterBar({
           {Object.entries({
             comparison: [
               ["previous", "Previous period"],
+              ["weekday", "Four prior matching weekday windows"],
               ["year", "52 weeks earlier"],
               ["none", "No comparison"],
             ],

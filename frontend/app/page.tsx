@@ -3,6 +3,14 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Activity, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import { Shell, Wordmark } from "../components/Shell";
+import {
+  Workspace,
+  Morning,
+  Contributions,
+  AccessTools,
+  workspacePages,
+} from "../components/Workspace";
+import PeriodInsights from "../components/PeriodInsights";
 import FilterBar from "../components/Filters";
 import { Blank, Reports } from "../components/Reports";
 import {
@@ -123,6 +131,10 @@ function Access({
             Access is scoped to your assigned clients.
           </small>
         </form>
+        <AccessTools
+          session={session}
+          onAccepted={() => window.location.reload()}
+        />
       </section>
     </main>
   );
@@ -144,10 +156,69 @@ function Dashboard({
 }) {
   const client = useQueryClient();
   const [filters, setFilters] = useState<Filters>({});
+  const [kpis, setKpis] = useState([
+    "clicks",
+    "impressions",
+    "ctr",
+    "position",
+  ]);
+  const [sharedError, setSharedError] = useState("");
+  useEffect(() => {
+    const key = "organiq-kpis-" + site.id + "-" + session.username;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || "null");
+      if (Array.isArray(saved) && saved.length) setKpis(saved);
+    } catch {}
+  }, [site.id, session.username]);
+  function chooseKpis(k: string[]) {
+    setKpis(k);
+    localStorage.setItem(
+      "organiq-kpis-" + site.id + "-" + session.username,
+      JSON.stringify(k),
+    );
+  }
+  useEffect(() => {
+    const link = new URLSearchParams(location.search);
+    if (!link.get("view") || Number(link.get("property")) !== site.id) return;
+    let active = true;
+    api<
+      {
+        id: number;
+        module: string;
+        filters: Record<string, string | number>;
+        kpis: string[];
+      }[]
+    >("properties/" + site.id + "/workspace/views/")
+      .then((rows) => {
+        if (!active) return;
+        const saved = rows.find((x) => String(x.id) === link.get("view"));
+        if (!saved) throw Error("This view is unavailable.");
+        setFilters(
+          Object.fromEntries(
+            Object.entries(saved.filters).map(([k, v]) => [k, String(v)]),
+          ),
+        );
+        setKpis(saved.kpis);
+        location.hash = saved.module;
+      })
+      .catch((e) => {
+        if (active) setSharedError(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [site.id]);
   const [options, setOptions] = useState<Filters>({});
   const [optionModule, setOptionModule] = useState(id);
   const activeOptions = id === optionModule ? options : {};
   const prefix = "properties/" + site.id + "/";
+  const sections = useQuery({
+    queryKey: ["workspace", site.id, "sections", ""],
+    queryFn: () =>
+      api<{ id: number; name: string; version: number }[]>(
+        prefix + "workspace/sections/",
+      ),
+  });
   const status = useQuery({
     queryKey: ["status", site.id],
     queryFn: () => api<Status>(prefix + "status/"),
@@ -170,10 +241,21 @@ function Dashboard({
       site.id,
       id,
       params.toString(),
-      status.data?.generation,
+      status.data?.generation ??
+        (session.initial?.site === site.id
+          ? session.initial.generation
+          : undefined),
     ],
-    enabled: status.isSuccess,
+    enabled: status.isSuccess && !workspacePages.includes(id),
     queryFn: () => api<Report>(prefix + "reports/" + id + "/?" + params),
+  });
+  const markers = useQuery({
+    queryKey: ["workspace", site.id, "markers", params.toString()],
+    enabled: id === "overview" || id === "forecast",
+    queryFn: () =>
+      api<{ id: number; day: string; title: string }[]>(
+        prefix + "workspace/markers/?" + params,
+      ),
   });
   const refresh = useMutation({
     mutationFn: () =>
@@ -193,7 +275,7 @@ function Dashboard({
         </div>
         <button
           className="btn btn-primary"
-          disabled={running || refresh.isPending}
+          disabled={running || refresh.isPending || site.role === "viewer"}
           onClick={() => refresh.mutate()}
         >
           <RefreshCw size={16} />
@@ -205,6 +287,8 @@ function Dashboard({
         site={site}
         setSite={select}
         values={filters}
+        latest={status.data?.latest || {}}
+        sections={sections.data || []}
         apply={(f) => {
           setFilters(f);
           setOptions({});
@@ -219,12 +303,44 @@ function Dashboard({
           {status.data.job.message}
         </div>
       )}
-      {report.error ? (
+      {sharedError && (
+        <p role="alert" className="notice error">
+          {sharedError}
+        </p>
+      )}
+      {id === "overview" && <Morning site={site.id} navigate={navigate} />}
+      {workspacePages.includes(id) ? (
+        <Workspace
+          id={id}
+          site={site}
+          session={session}
+          filters={filters}
+          apply={setFilters}
+          navigate={navigate}
+          kpis={kpis}
+          setKpis={chooseKpis}
+        />
+      ) : report.error ? (
         <ErrorBox error={report.error} retry={() => report.refetch()} />
       ) : report.data ? (
         <Reports
           id={id}
-          r={report.data}
+          r={{ ...report.data, kpis, markers: markers.data }}
+          insights={
+            id === "overview" && (
+              <>
+                <Contributions site={site.id} params={params.toString()} />
+                <PeriodInsights
+                  key={report.data.insight_signature || "no-evidence"}
+                  site={site.id}
+                  signature={report.data.insight_signature}
+                  params={params.toString()}
+                  csrf={session.csrf}
+                  canGenerate={site.role !== "viewer"}
+                />
+              </>
+            )
+          }
           options={activeOptions}
           update={(f) => {
             setOptionModule(id);
@@ -248,7 +364,29 @@ export default function Home() {
   const client = useQueryClient();
   const session = useQuery({
     queryKey: ["session"],
-    queryFn: () => api<Session>("session/"),
+    queryFn: async () => {
+      const link = new URLSearchParams(location.search);
+      const params = new URLSearchParams({
+        dashboard:
+          !link.get("view") && (!location.hash || location.hash === "#overview")
+            ? "overview"
+            : "identity",
+      });
+      if (link.get("property")) params.set("property", link.get("property")!);
+      const result = await api<Session>("session/?" + params);
+      if (result.properties)
+        client.setQueryData(["properties", result.username], {
+          properties: result.properties,
+        });
+      if (result.initial) {
+        const i = result.initial;
+        client.setQueryData(
+          ["report", i.site, "overview", "", i.generation],
+          i.report,
+        );
+      }
+      return result;
+    },
   });
   const sites = useQuery({
     queryKey: ["properties", session.data?.username],
@@ -258,6 +396,10 @@ export default function Home() {
   const [selected, select] = useState<number | null>(null);
   const [id, setId] = useState("overview");
   useEffect(() => {
+    const sharedSite = Number(
+      new URLSearchParams(location.search).get("property"),
+    );
+    if (sharedSite) select(sharedSite);
     const move = () => {
       const key = location.hash.slice(1);
       setId(Object.hasOwn(modules, key) ? key : "overview");
@@ -318,6 +460,10 @@ export default function Home() {
           <div className="page-heading">
             <h1>{modules[id][0]}</h1>
           </div>
+          <AccessTools
+            session={session.data!}
+            onAccepted={() => location.reload()}
+          />
           <div className="panel">
             <Blank>
               No properties are assigned to this account. Ask your workspace

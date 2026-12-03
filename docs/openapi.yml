@@ -3,6 +3,34 @@ info:
   title: OrganIQ Search Intelligence
   version: '1.0'
 paths:
+  /api/invitations/accept/:
+    post:
+      operationId: invitations_accept_create
+      tags:
+      - invitations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RedeemFields'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RedeemFields'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RedeemFields'
+        required: true
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/login/:
     post:
       operationId: login_create
@@ -41,16 +69,272 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/onboard/:
+    post:
+      operationId: onboard_create
+      tags:
+      - onboard
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnboardFields'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OnboardFields'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OnboardFields'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/properties/:
     get:
       operationId: properties_retrieve
-      description: Properties explicitly assigned to this user's clients.
       tags:
       - properties
       security:
       - cookieAuth: []
       responses:
         '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/properties/{id}/insights/{signature}/:
+    get:
+      operationId: properties_insights_retrieve
+      description: Read a saved insight or generation status for this property's overview
+        evidence.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: signature
+        schema:
+          type: string
+        required: true
+      tags:
+      - properties
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: properties_insights_create
+      description: Generate or reuse the brief for the current overview signature
+        and filters.
+      parameters:
+      - in: query
+        name: brand
+        schema:
+          enum:
+          - all
+          - branded
+          - non-branded
+          type: string
+          minLength: 1
+        description: |-
+          * `all` - all
+          * `branded` - branded
+          * `non-branded` - non-branded
+      - in: query
+        name: category
+        schema:
+          enum:
+          - Keyword
+          - Content
+          - Overlap
+          - Market
+          type: string
+          minLength: 1
+        description: |-
+          * `Keyword` - Keyword
+          * `Content` - Content
+          * `Overlap` - Overlap
+          * `Market` - Market
+      - in: query
+        name: comparison
+        schema:
+          enum:
+          - previous
+          - weekday
+          - year
+          - none
+          type: string
+          minLength: 1
+        description: |-
+          * `previous` - previous
+          * `weekday` - weekday
+          * `year` - year
+          * `none` - none
+      - in: query
+        name: country
+        schema:
+          oneOf:
+          - type: string
+            pattern: ^[a-zA-Z]{3}$
+          - type: string
+            maxLength: 0
+      - in: query
+        name: device
+        schema:
+          enum:
+          - mobile
+          - desktop
+          - tablet
+          - ''
+          type: string
+        description: |-
+          * `mobile` - mobile
+          * `desktop` - desktop
+          * `tablet` - tablet
+      - in: query
+        name: effort
+        schema:
+          enum:
+          - High
+          - Medium
+          - Low
+          type: string
+          minLength: 1
+        description: |-
+          * `High` - High
+          * `Medium` - Medium
+          * `Low` - Low
+      - in: query
+        name: end
+        schema:
+          type: string
+          format: date
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: query
+        name: impact
+        schema:
+          enum:
+          - '1'
+          - '10'
+          - '100'
+          type: string
+          minLength: 1
+        description: |-
+          * `1` - 1
+          * `10` - 10
+          * `100` - 100
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          maxLength: 300
+      - in: query
+        name: landing
+        schema:
+          type: string
+          maxLength: 500
+      - in: query
+        name: lift
+        schema:
+          type: number
+          format: double
+          maximum: 20
+          minimum: 0
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          maximum: 1000000
+          minimum: 0
+      - in: query
+        name: priority
+        schema:
+          enum:
+          - High
+          - Medium
+          - Low
+          type: string
+          minLength: 1
+        description: |-
+          * `High` - High
+          * `Medium` - Medium
+          * `Low` - Low
+      - in: query
+        name: ranks
+        schema:
+          type: integer
+          maximum: 20
+          minimum: 0
+      - in: query
+        name: search_type
+        schema:
+          enum:
+          - web
+          - image
+          - video
+          - news
+          type: string
+          minLength: 1
+        description: |-
+          * `web` - web
+          * `image` - image
+          * `video` - video
+          * `news` - news
+      - in: query
+        name: section
+        schema:
+          type: integer
+          minimum: 1
+      - in: path
+        name: signature
+        schema:
+          type: string
+        required: true
+      - in: query
+        name: start
+        schema:
+          type: string
+          format: date
+      tags:
+      - properties
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '202':
           content:
             application/json:
               schema:
@@ -126,12 +410,14 @@ paths:
         schema:
           enum:
           - previous
+          - weekday
           - year
           - none
           type: string
           minLength: 1
         description: |-
           * `previous` - previous
+          * `weekday` - weekday
           * `year` - year
           * `none` - none
       - in: query
@@ -268,6 +554,11 @@ paths:
           * `video` - video
           * `news` - news
       - in: query
+        name: section
+        schema:
+          type: integer
+          minimum: 1
+      - in: query
         name: start
         schema:
           type: string
@@ -294,6 +585,71 @@ paths:
         required: true
       tags:
       - properties
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/properties/{id}/workspace/{resource}/:
+    get:
+      operationId: properties_workspace_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: resource
+        schema:
+          type: string
+        required: true
+      tags:
+      - properties
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+    post:
+      operationId: properties_workspace_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: resource
+        schema:
+          type: string
+        required: true
+      tags:
+      - properties
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: {}
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: {}
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: {}
       security:
       - cookieAuth: []
       responses:
@@ -362,6 +718,47 @@ components:
       - ctr
       - impressions
       - position
+    OnboardFields:
+      type: object
+      properties:
+        workspace:
+          type: string
+          maxLength: 160
+        category:
+          type: string
+          maxLength: 160
+        site:
+          type: string
+          maxLength: 512
+        credential:
+          type: string
+          maxLength: 60
+          pattern: ^[a-zA-Z0-9_]+$
+        admin:
+          type: string
+          maxLength: 150
+      required:
+      - admin
+      - category
+      - credential
+      - site
+      - workspace
+    RedeemFields:
+      type: object
+      properties:
+        token:
+          type: string
+          maxLength: 100
+        username:
+          type: string
+          maxLength: 150
+        password:
+          type: string
+          maxLength: 200
+          minLength: 10
+      required:
+      - token
+      - username
     ReportFields:
       type: object
       properties:
@@ -408,6 +805,9 @@ components:
         market:
           type: object
           additionalProperties: {}
+        insight_signature:
+          type: string
+          nullable: true
         actions:
           type: array
           items:

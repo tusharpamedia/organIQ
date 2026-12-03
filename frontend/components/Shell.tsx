@@ -1,6 +1,12 @@
 "use client";
 
 import {
+  Layers,
+  Flag,
+  NotebookPen,
+  Settings,
+  Bookmark,
+  ListChecks,
   AudioLines,
   Bell,
   BookOpen,
@@ -29,6 +35,18 @@ const sections = [
       { id: "keywords", label: "Keyword intelligence", Icon: Search },
       { id: "pages", label: "Content & pages", Icon: Files },
       { id: "market", label: "Market demand", Icon: Globe2 },
+    ],
+  },
+  {
+    title: "Workspace",
+    items: [
+      { id: "sections", label: "Sections", Icon: Layers },
+      { id: "initiatives", label: "Initiatives", Icon: Flag },
+      { id: "monitor", label: "Monitoring and brief", Icon: ListChecks },
+      { id: "investigations", label: "Ask organIQ", Icon: Search },
+      { id: "brain", label: "Website Brain", Icon: NotebookPen },
+      { id: "views", label: "Saved views", Icon: Bookmark },
+      { id: "settings", label: "Settings", Icon: Settings },
     ],
   },
   {

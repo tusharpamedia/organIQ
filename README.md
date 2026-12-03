@@ -43,7 +43,7 @@ All Django tables, including sessions and migration history, are scoped to the P
 
 ## Start the services
 
-On this Mac, open **Start-OrganIQ.command** or run `python3 scripts/serve_local.py` from the project root. The launcher starts the five services on loopback and saves logs in `.local/`. Keep its terminal open. Ctrl-C closes the services it started.
+On this Mac, open **Start-OrganIQ.command** or run `python3 scripts/serve_local.py` from the project root. The launcher reads the API port from the built frontend and reuses the dedicated local Redis if it is already running. This installation uses loopback port 8010 for Django because another application uses port 8000. Rebuild it with `DJANGO_INTERNAL_URL=http://127.0.0.1:8010 npm run build` from `frontend/`. The launcher starts the services on loopback and saves logs in `.local/`. Keep its terminal open. Ctrl-C closes the services it started.
 
 For individual service control, use separate terminals. The installed workspace uses Redis on port 6391. A fresh deployment uses the `REDIS_URL` configured in its environment. Run one scheduler per deployment. Restart these services after rebooting the machine.
 
@@ -88,6 +88,12 @@ Replace the example property with the exact URL or sc-domain identifier returned
 - Forecasts use a four-week baseline for the next seven days. Separate scenario controls apply a CTR lift or use observed CTR from a higher position band. The results are conditional estimates. Revenue, query difficulty and seasonality require evidence beyond a single demand snapshot.
 - Each sync can commit successfully read dates independently. A failed partition retains its previous complete data. A per-property refresh lease prevents duplicate work, and transient upstream failures use bounded retries. Google load-quota failures and long Retry-After values stop the job so a later scheduled or manual refresh can retry. No fixed SOS quota is assumed.
 
+## Period insights
+
+Open **Executive overview → Business insights** and choose **Generate insights**. Set `ANTHROPIC_API` in the project-root `.env`, apply migrations, and run the API and Celery worker with the same settings. The worker uses `claude-sonnet-5`. Anthropic receives the report dates and numeric GSC evidence, including measurements for the leading or declining reported page. Property identifiers, page URLs, query strings and filter text stay on the server.
+
+A complete period with recorded impressions is eligible. Each finding includes its source evidence and a next check. Selecting the same period and filters loads the stored brief. Changes to the supporting facts, model or prompt version produce a new signature. Briefs, their evidence and token usage are stored in the OrganIQ database until the record or its property is deleted. They remain unreviewed AI output. The [PRD coverage assessment](docs/prd-coverage.md) covers the other pilot requirements.
+
 ## API
 
 | Method | Path | Behaviour |
@@ -99,6 +105,8 @@ Replace the example property with the exact URL or sc-domain identifier returned
 | GET | /api/properties/{id}/status/ | Last successful timestamps, cache generation and refresh progress |
 | POST | /api/properties/{id}/refresh/ | Enqueue or reuse a refresh; returns 202, or 503 if enqueue fails |
 | GET | /api/properties/{id}/reports/{module}/ | Filtered, scoped report from the database or cache |
+| GET | /api/properties/{id}/insights/{signature}/ | Read saved findings or generation status using the overview's insight signature |
+| POST | /api/properties/{id}/insights/{signature}/ | Queue or reuse a brief with the same report filters |
 | GET | /api/schema/ and /api/docs/ | OpenAPI schema and interactive Swagger UI |
 
 Send the session cookie and the `X-CSRFToken` header on mutations, including login. Every report and refresh checks current membership. The seven module identifiers are `overview`, `keywords`, `pages`, `market`, `opportunities`, `forecast` and `alerts`. Filters include dates, comparison, country (three letters), device, keyword, landing page, brand and search type. Opportunities accept effort, impact, priority and category. Forecast accepts a percentage-point lift and a position improvement. Offset/limit pagination defaults to 25 rows with a maximum of 100. See the OpenAPI contract for allowed values.
@@ -124,3 +132,18 @@ npm run build
 ```
 
 Tests use an isolated in-memory database and explicit test fixtures. The benchmark signs into the local frontend, verifies all seven authenticated report endpoints, and reports first-read, warm median and warm p95 latency without printing the password or query data. Read the verification notes for the measured results.
+
+## Pilot workspace workflows
+
+The [Foundit pilot assessment](docs/prd-coverage.md) lists the implemented workflows, live evidence and outstanding client inputs. Run Django migrations and rebuild the frontend when updating an existing installation. The worker and beat scheduler must use the same build as the API.
+
+- **Sections** saves immutable definitions. Reusing a name creates a new version. Saved views, annotations, investigations and rules retain their referenced version. Exact URL lists and frozen cohorts take one full URL per line. Parent sections intersect their child’s membership. Use **Filters** to carry the selected version into reports.
+- **Initiatives** records launches and comparison cohorts, imports dated GSC sitemap submissions and plots chart markers. An operator can import approved historical events with `manage.py import_annotations PROPERTY_ID changes.csv --actor USERNAME`. Use a CSV header of `day,title,kind,note`, ISO Pacific dates and one of `release,sitemap,content,experiment,initiative,note`. Optional `section` and `control` columns accept property-scoped IDs. Initiatives require a frozen launch cohort.
+- **Monitoring and brief** evaluates site or section rules against four previous matching weekdays. CTR thresholds use percentage points and position loss is an increase in average position. The volume gate uses historical impressions. A stale or incomplete period suppresses new movement alerts. Morning scheduling uses 01:30 UTC for refresh and 03:00 UTC for the brief.
+- **Ask organIQ** stores deterministic evidence and the analyst’s scope. Users can explicitly choose a local investigation or a Sonnet investigation. The latter includes the question, affected page/query names and relevant notes and reviews. **Website Brain** keeps the history of analyst verdicts and outcomes.
+- **Settings** shows source health, missing dates, coverage and access. Existing members retain analyst capabilities unless assigned another role. Platform administrators can connect a verified property. For a legacy workspace an operator can designate its authorized owner with `manage.py workspace_role PROPERTY_ID USERNAME admin`. Admin-issued invitation codes expire in seven days. Existing accounts sign in as the named user to redeem them.
+- **Saved views** preserves the resolved dates, module, filters, KPI order and intended audience. A shared link opens for authorized members of that client. Audience labels describe the intended reader. Client membership controls access.
+
+### Optional Search Console BigQuery bulk exports
+
+Configure `GSC_BIGQUERY_<PROPERTY_ID>=project.dataset`, `BIGQUERY_LOCATION_<PROPERTY_ID>` and `BIGQUERY_CREDENTIAL_<PROPERTY_ID>=alias` on the worker. Supply `GSC_CREDENTIALS_<ALIAS>` in the same OAuth file format as the Google connector, with a refresh token authorized for BigQuery, permission to run jobs and read access to the approved export dataset. The worker restricts metric queries to the connected site and requested daily partition, checks both exports, and imports detailed rows in batches. Set `BIGQUERY_MAX_BYTES_BILLED` for a per-query budget. GSC API ingestion remains the default when a dataset is absent. Google starts exporting after the property owner enables bulk export. Older dates may require a Search Analytics API backfill. [Google's export tables](https://support.google.com/webmasters/answer/12917991)

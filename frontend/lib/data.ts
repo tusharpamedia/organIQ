@@ -42,6 +42,10 @@ export type Market = {
   matches: ({ keyword: string; demand: number } & Measures)[];
 };
 export type Report = {
+  markers?: { id: number; day: string; title: string }[];
+  comparison_windows?: string[][];
+  kpis?: string[];
+  insight_signature?: string | null;
   start: string;
   end: string;
   days: number;
@@ -71,6 +75,7 @@ export type Report = {
   weekly_projection?: number | null;
 };
 export type Site = {
+  role: "admin" | "analyst" | "viewer";
   id: number;
   site: string;
   client: string;
@@ -79,14 +84,46 @@ export type Site = {
   types: string[];
 };
 export type Status = {
+  latest: Record<string, string>;
   gsc: string | null;
   sos: string | null;
   generation: number;
   job: { status: string; message: string; touched: string } | null;
 };
-export type Session = { username: string | null; csrf: string };
+export type Session = {
+  properties?: Site[];
+  initial?: { site: number; generation: number; report: Report };
+  platform_admin?: boolean;
+  username: string | null;
+  csrf: string;
+};
 export type Filters = Record<string, string>;
 export const modules: Record<string, [string, string]> = {
+  sections: ["Sections", "Compare saved URL segments and frozen cohorts."],
+  initiatives: [
+    "Initiatives and annotations",
+    "Track launches, changes and their observed outcomes.",
+  ],
+  monitor: [
+    "Monitoring and brief",
+    "Review daily priorities, manage rules and investigate alerts.",
+  ],
+  investigations: [
+    "Ask organIQ",
+    "Investigate performance with scoped evidence and reusable playbooks.",
+  ],
+  brain: [
+    "Website Brain",
+    "Review findings and preserve decisions and outcomes for this property.",
+  ],
+  settings: [
+    "Workspace settings",
+    "Inspect data quality, ingestion history and workspace access.",
+  ],
+  views: [
+    "Saved views",
+    "Save and share filtered reports with your workspace.",
+  ],
   overview: [
     "Executive overview",
     "Organic performance and the actions that deserve attention.",
