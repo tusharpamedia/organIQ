@@ -1,0 +1,445 @@
+openapi: 3.0.3
+info:
+  title: OrganIQ Search Intelligence
+  version: '1.0'
+paths:
+  /api/login/:
+    post:
+      operationId: login_create
+      tags:
+      - login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginFields'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LoginFields'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LoginFields'
+        required: true
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/logout/:
+    post:
+      operationId: logout_create
+      tags:
+      - logout
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/properties/:
+    get:
+      operationId: properties_retrieve
+      description: Properties explicitly assigned to this user's clients.
+      tags:
+      - properties
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/properties/{id}/refresh/:
+    post:
+      operationId: properties_refresh_create
+      description: Enqueue or reuse the active property refresh. Poll status for completion.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - properties
+      security:
+      - cookieAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/properties/{id}/reports/{module}/:
+    get:
+      operationId: properties_reports_retrieve
+      description: Tenant-scoped report from stored facts. CTR is percent, CTR change
+        is percentage points. Gain is an estimate. Paginated modules return rows and
+        count.
+      parameters:
+      - in: query
+        name: brand
+        schema:
+          enum:
+          - all
+          - branded
+          - non-branded
+          type: string
+          minLength: 1
+        description: |-
+          * `all` - all
+          * `branded` - branded
+          * `non-branded` - non-branded
+      - in: query
+        name: category
+        schema:
+          enum:
+          - Keyword
+          - Content
+          - Overlap
+          - Market
+          type: string
+          minLength: 1
+        description: |-
+          * `Keyword` - Keyword
+          * `Content` - Content
+          * `Overlap` - Overlap
+          * `Market` - Market
+      - in: query
+        name: comparison
+        schema:
+          enum:
+          - previous
+          - year
+          - none
+          type: string
+          minLength: 1
+        description: |-
+          * `previous` - previous
+          * `year` - year
+          * `none` - none
+      - in: query
+        name: country
+        schema:
+          oneOf:
+          - type: string
+            pattern: ^[a-zA-Z]{3}$
+          - type: string
+            maxLength: 0
+      - in: query
+        name: device
+        schema:
+          enum:
+          - mobile
+          - desktop
+          - tablet
+          - ''
+          type: string
+        description: |-
+          * `mobile` - mobile
+          * `desktop` - desktop
+          * `tablet` - tablet
+      - in: query
+        name: effort
+        schema:
+          enum:
+          - High
+          - Medium
+          - Low
+          type: string
+          minLength: 1
+        description: |-
+          * `High` - High
+          * `Medium` - Medium
+          * `Low` - Low
+      - in: query
+        name: end
+        schema:
+          type: string
+          format: date
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: query
+        name: impact
+        schema:
+          enum:
+          - '1'
+          - '10'
+          - '100'
+          type: string
+          minLength: 1
+        description: |-
+          * `1` - 1
+          * `10` - 10
+          * `100` - 100
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          maxLength: 300
+      - in: query
+        name: landing
+        schema:
+          type: string
+          maxLength: 500
+      - in: query
+        name: lift
+        schema:
+          type: number
+          format: double
+          maximum: 20
+          minimum: 0
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+      - in: path
+        name: module
+        schema:
+          type: string
+          enum:
+          - alerts
+          - forecast
+          - keywords
+          - market
+          - opportunities
+          - overview
+          - pages
+        required: true
+      - in: query
+        name: offset
+        schema:
+          type: integer
+          maximum: 1000000
+          minimum: 0
+      - in: query
+        name: priority
+        schema:
+          enum:
+          - High
+          - Medium
+          - Low
+          type: string
+          minLength: 1
+        description: |-
+          * `High` - High
+          * `Medium` - Medium
+          * `Low` - Low
+      - in: query
+        name: ranks
+        schema:
+          type: integer
+          maximum: 20
+          minimum: 0
+      - in: query
+        name: search_type
+        schema:
+          enum:
+          - web
+          - image
+          - video
+          - news
+          type: string
+          minLength: 1
+        description: |-
+          * `web` - web
+          * `image` - image
+          * `video` - video
+          * `news` - news
+      - in: query
+        name: start
+        schema:
+          type: string
+          format: date
+      tags:
+      - properties
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportFields'
+          description: ''
+  /api/properties/{id}/status/:
+    get:
+      operationId: properties_status_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - properties
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/session/:
+    get:
+      operationId: session_retrieve
+      description: Session identity and CSRF token for same-origin mutations.
+      tags:
+      - session
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+components:
+  schemas:
+    LoginFields:
+      type: object
+      properties:
+        username:
+          type: string
+          maxLength: 150
+        password:
+          type: string
+          writeOnly: true
+          maxLength: 512
+      required:
+      - password
+      - username
+    MeasuresFields:
+      type: object
+      properties:
+        clicks:
+          type: number
+          format: double
+          nullable: true
+        impressions:
+          type: number
+          format: double
+          nullable: true
+        ctr:
+          type: number
+          format: double
+          nullable: true
+          description: Percent of impressions that led to clicks.
+        position:
+          type: number
+          format: double
+          nullable: true
+          description: Impression-weighted average position.
+      required:
+      - clicks
+      - ctr
+      - impressions
+      - position
+    ReportFields:
+      type: object
+      properties:
+        start:
+          type: string
+          format: date
+        end:
+          type: string
+          format: date
+        days:
+          type: integer
+        coverage:
+          type: integer
+          description: Complete date partitions in the current window.
+        baseline_coverage:
+          type: integer
+        comparable:
+          type: boolean
+        detail:
+          type: boolean
+          description: True when query or page filters require detailed facts.
+        truncated:
+          type: boolean
+        metrics:
+          $ref: '#/components/schemas/MeasuresFields'
+        changes:
+          allOf:
+          - $ref: '#/components/schemas/MeasuresFields'
+          description: Signed differences; CTR uses percentage points.
+        trend:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        method:
+          type: string
+        count:
+          type: integer
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        market:
+          type: object
+          additionalProperties: {}
+        actions:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        estimated_clicks:
+          type: integer
+          nullable: true
+        ctr_gain:
+          type: integer
+          nullable: true
+        rank_gain:
+          type: integer
+          nullable: true
+        weekly_projection:
+          type: integer
+          nullable: true
+      required:
+      - baseline_coverage
+      - changes
+      - comparable
+      - coverage
+      - days
+      - detail
+      - end
+      - method
+      - metrics
+      - start
+      - trend
+      - truncated
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid

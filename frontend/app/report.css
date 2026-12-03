@@ -1,0 +1,361 @@
+.filter-line,
+.filter-submit,
+.chips,
+.pagination,
+.report-meta,
+.action-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+.filter-box {
+  padding: 0.75rem;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  margin-bottom: 1.25rem;
+}
+.select-group {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: #5556a8;
+  padding-left: 0.45rem;
+}
+.select-group select {
+  max-width: min(28rem, 67vw);
+  text-overflow: ellipsis;
+}
+.filter-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 1rem;
+  padding: 0.95rem 0.25rem 0.25rem;
+  border-top: 1px solid var(--line);
+  margin-top: 0.8rem;
+}
+.filter-form label,
+.action-filters label,
+.scenario-grid label,
+.access-form label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  font-weight: 570;
+  color: #435269;
+}
+.filter-submit {
+  align-self: end;
+}
+.report-meta,
+.sync-footer,
+.source-note,
+.estimate-label,
+.action-card small,
+.market-row span {
+  color: #586779;
+  font-size: 0.83rem;
+}
+.report-meta {
+  gap: 1.15rem;
+}
+.reports > .panel,
+.reports > .action-filters {
+  margin: 1rem 0;
+}
+.metric-top,
+.panel-head h2,
+.metric-icon,
+.access-form small {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.metric-top {
+  justify-content: space-between;
+}
+.metric-icon {
+  border-radius: 0.55rem;
+  background: #eeedff;
+  color: #5851bc;
+  padding: 0.45rem;
+}
+.tone-1 .metric-icon {
+  background: #e6f4f3;
+  color: #23766e;
+}
+.tone-2 .metric-icon {
+  background: #fbf0e3;
+  color: #98602d;
+}
+.tone-3 .metric-icon {
+  background: #eaf0fa;
+  color: #4775ad;
+}
+.kpi-value,
+.potential {
+  display: block;
+}
+.positive {
+  color: #08744c;
+}
+.negative {
+  color: #a63e35;
+}
+.chart-area {
+  height: 16rem;
+  width: 100%;
+}
+.opportunity-panel {
+  background: linear-gradient(135deg, #f5f4ff, #fafaff);
+  border-color: #dcdcf5;
+  align-self: stretch;
+}
+.opportunity-panel .panel-body p,
+.scenario-grid p,
+.methodology p,
+.action-card p {
+  font-size: 0.93rem;
+  line-height: 1.6;
+  color: #465569;
+}
+.opportunity-panel .btn {
+  margin-top: 1rem;
+}
+.potential {
+  font-size: 2.65rem;
+  letter-spacing: -0.055em;
+  color: #474aaa;
+  margin: 0.2rem 0 0.65rem;
+}
+.action-card {
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--line);
+}
+.action-card h3 {
+  font-weight: 650;
+  margin: 0.35rem 0;
+}
+.action-card p {
+  margin: 0.4rem 0;
+}
+.action-card .entity-name,
+.simple-list span {
+  overflow-wrap: anywhere;
+  color: #4848a6;
+}
+.simple-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.simple-list strong {
+  white-space: nowrap;
+}
+.priority-High {
+  background: #fff0e3;
+  color: #8e4c16;
+}
+.priority-Medium {
+  background: #f6f0d9;
+  color: #715b19;
+}
+.score {
+  background: #eeedff;
+  color: #514abc;
+  border-radius: 0.4rem;
+  padding: 0.2rem 0.4rem;
+}
+.table-wrap tbody th {
+  min-width: 12rem;
+  max-width: 27rem;
+  overflow-wrap: anywhere;
+  background: transparent;
+  font-weight: 540;
+}
+.table-wrap td {
+  white-space: nowrap;
+}
+.source-note,
+.sync-footer {
+  margin: 1rem 0;
+}
+.sync-footer {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  background: #fff7e7;
+  color: #7f4b19;
+  border-radius: 0.6rem;
+  margin: 0.7rem 0;
+}
+.notice.error {
+  background: #fff0ee;
+  color: #923a37;
+}
+.scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+.scenario-grid > div {
+  padding: 1rem;
+  background: #f6f7fc;
+  border-radius: 0.6rem;
+}
+.scenario-grid strong {
+  display: block;
+  font-size: 2rem;
+  margin: 0.8rem 0;
+}
+.methodology summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.methodology p {
+  margin-top: 0.6rem;
+}
+.action-filters label {
+  text-transform: capitalize;
+}
+.pagination {
+  margin-top: 1rem;
+  justify-content: flex-end;
+  font-size: 0.9rem;
+}
+.market-row {
+  display: grid;
+  gap: 0.35rem;
+  margin: 1rem 0;
+}
+.market-row progress {
+  width: 100%;
+  accent-color: #5a57d3;
+}
+.access {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: white;
+}
+.access-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 3rem;
+  padding: clamp(2rem, 6vw, 7rem);
+  color: #f8f8ff;
+  background:
+    radial-gradient(ellipse at 110% 90%, #403d8f, transparent 64%), #1c213f;
+}
+.access-intro .oq-brand,
+.access-intro .oq-brand-iq {
+  color: white;
+}
+.access-intro h1 {
+  font-size: clamp(2.5rem, 4.4vw, 5.5rem);
+  line-height: 1.03;
+  letter-spacing: -0.06em;
+  font-weight: 620;
+}
+.access-intro p {
+  color: #ccd0e5;
+  max-width: 34rem;
+  font-size: 1.08rem;
+  margin-top: 1.3rem;
+  line-height: 1.65;
+}
+.access-icon {
+  display: inline-flex;
+  color: #bbb6ff;
+  border: 1px solid #686691;
+  border-radius: 1rem;
+  padding: 0.85rem;
+  margin-bottom: 1rem;
+}
+.access-source {
+  color: #d6d7eb;
+  font-size: 0.9rem;
+}
+.access-source b {
+  color: #a9a5ee;
+  margin: 0 0.4rem;
+}
+.access-form {
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+}
+.access-form form {
+  width: min(100%, 22rem);
+}
+.access-form form > svg {
+  color: #615ac1;
+}
+.access-form h2 {
+  font-size: 2rem;
+  font-weight: 670;
+  letter-spacing: -0.05em;
+  margin: 0.75rem 0 0.35rem;
+}
+.access-form p,
+.access-form small {
+  color: #576479;
+}
+.access-form label {
+  margin-top: 1.2rem;
+}
+.access-form input {
+  border: 1px solid #cad0de;
+  border-radius: 0.55rem;
+  padding: 0.7rem;
+}
+.access-form .btn-primary {
+  width: 100%;
+  margin: 1.3rem 0;
+}
+.access-form small {
+  font-size: 0.83rem;
+}
+@media (max-width: 48rem) {
+  .scenario-grid,
+  .access {
+    grid-template-columns: 1fr;
+  }
+  .access-intro {
+    gap: 1rem;
+    padding: 1.5rem;
+  }
+  .access-intro h1 {
+    font-size: 2.1rem;
+  }
+  .access-intro p,
+  .access-source,
+  .access-icon {
+    display: none;
+  }
+  .access {
+    align-content: start;
+  }
+  .access-form {
+    padding-block: 2.5rem;
+  }
+  .select-group {
+    width: 100%;
+  }
+  .select-group select {
+    max-width: 90%;
+  }
+}
