@@ -50,6 +50,12 @@ class HealthTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
 
+    def test_public_liveness_does_not_query_the_database(self):
+        with self.assertNumQueries(0):
+            response = self.client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "healthy"})
+
 
 class AnalyticsTests(TestCase):
     def setUp(self):

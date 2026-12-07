@@ -2,6 +2,11 @@ from django.db import connection
 from django.http import JsonResponse
 
 
+def liveness(request):
+    """Public process check. It does not touch the database or any external service."""
+    return JsonResponse({"status": "healthy"})
+
+
 def health(request):
     """Confirm the process and database are reachable without reading tenant data."""
     try:
