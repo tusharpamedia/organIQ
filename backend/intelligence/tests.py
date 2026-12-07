@@ -10,7 +10,7 @@ from rest_framework.test import APIClient
 from .analytics import build_report, cached_report, default_filters
 from .models import Client, Fact, Market, Property, Refresh
 from .providers import SourceError, report
-from .tasks import queue_refresh, save_partition, sync_property
+from .tasks import merge_seed_rows, queue_refresh, save_partition, sync_property
 
 DAY = date(2026, 6, 15)
 
@@ -119,6 +119,69 @@ class AnalyticsTests(TestCase):
         self.assertIsNone(r["changes"]["clicks"])
         self.assertIsNone(r["trend"][0]["clicks"])
 
+    @patch("intelligence.tasks.providers.gsc_token", return_value={})
+    @patch("intelligence.tasks.final_reporting_day", return_value=DAY + timedelta(days=1))
+    @patch("intelligence.tasks.providers.report")
+    def test_missing_report_days_are_read_from_search_console(
+        self, report, _final, _token
+    ):
+        from .tasks import ensure_reported_days
+
+        def rows(site, headers, day, kind, grain, queries=()):
+            if queries:
+                return []
+            if grain == "totals":
+                return [google_row(["ind", "MOBILE"], 4, 40, 3)]
+            return [
+                google_row(
+                    ["fresh query", "https://example.test/new", "ind", "MOBILE"],
+                    4,
+                    40,
+                    3,
+                )
+            ]
+
+        report.side_effect = rows
+        gap = DAY + timedelta(days=1)
+        stored = ensure_reported_days(self.prop, [(gap, gap)], "web")
+        self.assertEqual(stored, 1)
+        self.assertTrue(
+            Fact.objects.filter(
+                partition__day=gap, detail=False, clicks=4
+            ).exists()
+        )
+        calls = report.call_count
+        self.assertEqual(
+            ensure_reported_days(self.prop, [(gap, gap + timedelta(days=5))], "web"),
+            0,
+        )
+        self.assertEqual(report.call_count, calls)
+
+    def test_custom_comparison_uses_the_selected_dates(self):
+        from rest_framework.exceptions import ValidationError
+
+        from .api import report_filters
+
+        yesterday = DAY - timedelta(days=1)
+        save_partition(
+            self.job,
+            yesterday,
+            "web",
+            {"totals": [google_row(["usa", "DESKTOP"], 5, 100, 20)], "detail": []},
+        )
+        chosen = self.f | {
+            "comparison": "custom",
+            "compare_start": yesterday,
+            "compare_end": yesterday,
+        }
+        report = build_report(self.prop, chosen, "overview")
+        self.assertEqual(
+            report["comparison_windows"], [[str(yesterday), str(yesterday)]]
+        )
+        self.assertEqual(report["changes"]["clicks"], 55)
+        with self.assertRaises(ValidationError):
+            report_filters(self.prop, {"comparison": "custom"})
+
     def test_market_uses_exact_indian_seed_and_retains_missing(self):
         Market.objects.create(
             prop=self.prop,
@@ -188,6 +251,35 @@ class AnalyticsTests(TestCase):
     def test_incomplete_rows_rejected(self, fetch):
         with self.assertRaises(SourceError):
             report("sc-domain:example.test", {}, DAY, "web", "detail")
+
+    @patch("intelligence.providers.fetch", return_value={"rows": []})
+    def test_competitor_seeds_are_requested_together(self, fetch):
+        report(
+            "sc-domain:example.test",
+            {},
+            DAY,
+            "web",
+            "detail",
+            ("naukri", "indeed"),
+        )
+        filters = fetch.call_args.kwargs["json"]["dimensionFilterGroups"]
+        self.assertEqual(
+            filters[0]["filters"][0]["expression"],
+            "^(naukri|indeed)$",
+        )
+        self.assertEqual(fetch.call_args.kwargs["json"]["rowLimit"], 25000)
+
+    def test_complete_competitor_rows_replace_the_click_sample(self):
+        partial = [
+            google_row(["naukri", "/a", "ind", "MOBILE"], 1, 2, 4),
+            google_row(["other", "/b", "ind", "MOBILE"], 3, 4, 6),
+        ]
+        complete = [google_row(["naukri", "/a", "ind", "MOBILE"], 1, 40, 9)]
+        merged = merge_seed_rows(partial, complete, ["naukri", "indeed"])
+        self.assertEqual([row["keys"][0] for row in merged], ["other", "naukri"])
+        self.assertEqual(merged[1]["impressions"], 40)
+        kept = merge_seed_rows(partial, [], ["naukri"])
+        self.assertEqual(len(kept), 2)
 
     def test_access_control_validation_and_cached_isolation(self):
         u = get_user_model().objects.create_user(

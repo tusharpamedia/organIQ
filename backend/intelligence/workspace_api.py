@@ -265,6 +265,8 @@ def case_filters(prop, data):
             "start",
             "end",
             "comparison",
+            "compare_start",
+            "compare_end",
             "device",
             "section",
             "keyword",

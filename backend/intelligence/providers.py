@@ -108,10 +108,11 @@ def detail_limit():
     return max(1, min(50000, int(os.getenv("GSC_DETAIL_ROWS_PER_DAY", "2000"))))
 
 
-def report(site, headers, day, search_type, grain):
+def report(site, headers, day, search_type, grain, queries=()):
     endpoint = f"{GSC_BASE}/sites/{quote(site, safe='')}/searchAnalytics/query"
     rows = []
-    limit = 50000 if grain == "totals" else detail_limit()
+    # A filtered seed read must not stop at the top-click cutoff.
+    limit = 50000 if grain == "totals" or queries else detail_limit()
     for start in range(0, limit, 25000):
         page_size = min(25000, limit - start)
         body = {
@@ -124,6 +125,21 @@ def report(site, headers, day, search_type, grain):
             "startRow": start,
             "rowLimit": page_size,
         }
+        if queries:
+            # Separate filter groups are combined with AND, so one regex keeps
+            # every brand and competitor seed in the same request.
+            pattern = "^(" + "|".join(re.escape(query) for query in queries) + ")$"
+            body["dimensionFilterGroups"] = [
+                {
+                    "filters": [
+                        {
+                            "dimension": "query",
+                            "operator": "includingRegex",
+                            "expression": pattern,
+                        }
+                    ]
+                }
+            ]
         payload = fetch("POST", endpoint, json=body, headers=headers, timeout=(10, 100))
         batch = payload.get("rows", [])
         if not isinstance(batch, list) or any(

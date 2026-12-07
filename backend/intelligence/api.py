@@ -17,7 +17,13 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .access import require_role
-from .analytics import REPORT_MODULES, cached_report, default_filters, report_signature
+from .analytics import (
+    REPORT_MODULES,
+    cached_report,
+    comparison_windows,
+    default_filters,
+    report_signature,
+)
 from .insights import queue_insight, snapshot, status_of
 from .models import (
     PeriodInsight,
@@ -28,7 +34,8 @@ from .models import (
     WorkspaceRole,
     PreparedReport,
 )
-from .tasks import queue_refresh
+from .providers import SourceError
+from .tasks import ensure_reported_days, queue_refresh
 
 
 class LoginFields(serializers.Serializer):
@@ -197,8 +204,10 @@ class FilterFields(serializers.Serializer):
     start = serializers.DateField(required=False)
     end = serializers.DateField(required=False)
     comparison = serializers.ChoiceField(
-        choices=["previous", "weekday", "year", "none"], required=False
+        choices=["previous", "weekday", "year", "custom", "none"], required=False
     )
+    compare_start = serializers.DateField(required=False)
+    compare_end = serializers.DateField(required=False)
     country = serializers.RegexField(r"^[a-zA-Z]{3}$", required=False, allow_blank=True)
     device = serializers.ChoiceField(
         choices=["mobile", "desktop", "tablet"], allow_blank=True, required=False
@@ -246,6 +255,22 @@ def report_filters(p, params):
         raise ValidationError({"detail": "Select between 1 and 366 consecutive days."})
     if f["start"].year < 2000 or f["end"].year > 2100:
         raise ValidationError({"detail": "Date outside the reporting range."})
+    if f["comparison"] == "custom":
+        start, end = f.get("compare_start"), f.get("compare_end")
+        if (
+            not start
+            or not end
+            or end < start
+            or end - start >= timedelta(days=366)
+            or start.year < 2000
+            or end.year > 2100
+        ):
+            raise ValidationError(
+                {"detail": "Choose a comparison period of 1 to 366 days."}
+            )
+    else:
+        f.pop("compare_start", None)
+        f.pop("compare_end", None)
     if f["search_type"] not in (p.search_types or ["web"]):
         raise ValidationError(
             {"detail": "Search type is not synchronised for this property."}
@@ -320,6 +345,14 @@ class ReportView(APIView):
         if module not in MODULES:
             return Response({"detail": "Unknown module."}, status=404)
         f = report_filters(p, request.query_params)
+        windows = [(f["start"], f["end"])]
+        if f["comparison"] != "none":
+            windows.extend(comparison_windows(f))
+        try:
+            ensure_reported_days(p, windows, f["search_type"])
+        except SourceError as exc:
+            return Response({"detail": str(exc)}, status=503)
+        p.refresh_from_db()
         report = cached_report(p, f, module)
         if module == "overview":
             report = overview_with_signature(p, f, report)

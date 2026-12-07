@@ -79,8 +79,14 @@ def band(position):
     return 3
 
 
+def as_date(value):
+    if isinstance(value, str):
+        return datetime.fromisoformat(value).date()
+    return value
+
+
 def range_pair(f):
-    start, end = f["start"], f["end"]
+    start, end = as_date(f["start"]), as_date(f["end"])
     length = (end - start).days + 1
     shift = timedelta(days=364 if f["comparison"] == "year" else length)
     return (start, end), (start - shift, end - shift)
@@ -88,10 +94,16 @@ def range_pair(f):
 
 def comparison_windows(f):
     period, prior = range_pair(f)
+    if f["comparison"] == "custom":
+        return [(as_date(f["compare_start"]), as_date(f["compare_end"]))]
     if f["comparison"] != "weekday":
         return [prior]
     stride = timedelta(weeks=((period[1] - period[0]).days // 7 + 1))
     return [(period[0] - stride * i, period[1] - stride * i) for i in range(1, 5)]
+
+
+def window_days(windows):
+    return sum((end - start).days + 1 for start, end in windows)
 
 
 def date_predicate(periods, field):
@@ -501,7 +513,11 @@ def build_report(prop, f, module):
     days = (period[1] - period[0]).days + 1
     n = coverage(prop, f, period)
     b = coverage(prop, f, prior) if f["comparison"] != "none" else 0
-    comparable = n == days and b == days * len(prior) and f["comparison"] != "none"
+    comparable = (
+        n == days
+        and b == window_days(prior)
+        and f["comparison"] != "none"
+    )
     detail = bool(
         f.get("section") or f["keyword"] or f["landing"] or f["brand"] != "all"
     )

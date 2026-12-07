@@ -438,93 +438,44 @@ function MarketReport({ r }: { r: Report }) {
     );
   const region = m.regions.find((i) => i.name === geo) || m.regions[0];
   return (
-    <>
-      <article className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Share of Search</h2>
-            <p>
-              {m.category} ·{" "}
-              {m.period?.replaceAll("_", " ") || "Reporting period unavailable"}{" "}
-              · {m.status}
-            </p>
-          </div>
-          <select
-            aria-label="Market geography"
-            value={region.name}
-            onChange={(e) => setGeo(e.target.value)}
-          >
-            {m.regions.map((g) => (
-              <option key={g.name}>{g.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="panel-body">
-          <p className="muted">
-            Latest market snapshot · {stamp(m.captured)}. GSC date and device
-            filters apply to observed visibility below.
+    <article className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>Share of Search</h2>
+          <p>
+            {m.category} ·{" "}
+            {m.period?.replaceAll("_", " ") || "Reporting period unavailable"} ·{" "}
+            {m.status}
           </p>
-          {region.entities.map((e) => (
-            <div className="market-row" key={e.name}>
-              <strong>{e.name}</strong>
-              <span>
-                {num(e.share_pct, 1)}% share · {num(e.tagged_volume)} estimated
-                searches
-              </span>
-              <progress
-                value={e.share_pct ?? undefined}
-                max={100}
-                aria-label={e.name + " share"}
-              />
-            </div>
+        </div>
+        <select
+          aria-label="Market geography"
+          value={region.name}
+          onChange={(e) => setGeo(e.target.value)}
+        >
+          {m.regions.map((g) => (
+            <option key={g.name}>{g.name}</option>
           ))}
-        </div>
-      </article>
-      <article className="panel">
-        <div className="panel-head">
-          <div>
-            <h2>Market demand and organic visibility</h2>
-            <p>Exact reported seeds · India · Web search</p>
+        </select>
+      </div>
+      <div className="panel-body">
+        <p className="muted">Latest market snapshot · {stamp(m.captured)}.</p>
+        {region.entities.map((e) => (
+          <div className="market-row" key={e.name}>
+            <strong>{e.name}</strong>
+            <span>
+              {num(e.share_pct, 1)}% share · {num(e.tagged_volume)} estimated
+              searches
+            </span>
+            <progress
+              value={e.share_pct ?? undefined}
+              max={100}
+              aria-label={e.name + " share"}
+            />
           </div>
-        </div>
-        {m.matches.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    "Seed",
-                    "Estimated search volume",
-                    "Observed impressions",
-                    "Observed clicks",
-                    "Position",
-                  ].map((t) => (
-                    <th key={t}>{t}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {m.matches.map((row) => (
-                  <tr key={row.keyword}>
-                    <th>{row.keyword}</th>
-                    <td>{num(row.demand)}</td>
-                    <td>{num(row.impressions)}</td>
-                    <td>{num(row.clicks)}</td>
-                    <td>{num(row.position, 1)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Blank>No comparable Indian web seeds for this selection.</Blank>
-        )}
-        <p className="source-note">
-          Google can suppress query rows. Compare each source using its reported
-          period.
-        </p>
-      </article>
-    </>
+        ))}
+      </div>
+    </article>
   );
 }
 function Forecast({
@@ -628,6 +579,12 @@ export function Reports({
         </span>
         <span>{r.detail ? "Reported query/page rows" : "Property totals"}</span>
       </div>
+      {r.comparison_windows?.length === 1 && (
+        <p className="notice">
+          Comparing {r.start} – {r.end} with {r.comparison_windows[0][0]} –{" "}
+          {r.comparison_windows[0][1]}.
+        </p>
+      )}
       {r.comparison_windows && r.comparison_windows.length > 1 && (
         <p className="notice">
           Baseline is the mean of four weekday-aligned windows:{" "}
@@ -755,9 +712,6 @@ export function Reports({
       <p className="source-note">
         Search Console reports finalised organic activity. Missing measurements
         appear as a dash.
-        {r.comparable
-          ? " Comparison: " + r.prior_start + " – " + r.prior_end + "."
-          : ""}
       </p>
     </div>
   );

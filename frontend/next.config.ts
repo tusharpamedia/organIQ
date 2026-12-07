@@ -5,6 +5,7 @@ const config: NextConfig = {
   skipTrailingSlashRedirect: true,
   async rewrites() {
     return [
+      { source: "/admin/:path*", destination: backend + "/admin/:path*/" },
       { source: "/api/:path*", destination: backend + "/api/:path*/" },
       { source: "/static/:path*", destination: backend + "/static/:path*" },
     ];

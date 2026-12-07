@@ -260,9 +260,11 @@
   background:
     radial-gradient(ellipse at 110% 90%, #403d8f, transparent 64%), #1c213f;
 }
-.access-intro .oq-brand,
-.access-intro .oq-brand-iq {
-  color: white;
+.access-intro .oq-logo {
+  height: 3.75rem;
+  padding: 0.45rem 0.7rem;
+  background: #fff;
+  border-radius: 0.85rem;
 }
 .access-intro h1 {
   font-size: clamp(2.5rem, 4.4vw, 5.5rem);

@@ -1,8 +1,17 @@
 import uuid
 
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
+
+
+class DashboardUser(User):
+    """Separate admin permission for creating ordinary dashboard logins."""
+
+    class Meta:
+        proxy = True
+        default_permissions = ("add",)
 
 
 class Client(models.Model):

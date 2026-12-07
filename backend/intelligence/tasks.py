@@ -47,17 +47,60 @@ def check_lease(job):
         raise providers.SourceError("Refresh superseded.")
 
 
-def save_partition(job, day, search_type, reports):
+def comparison_queries(prop):
+    """Brand and competitor seeds that must survive the daily click cutoff."""
+    names = [prop.brand, *(prop.competitors or [])]
+    latest = (
+        Market.objects.filter(prop=prop)
+        .order_by("-captured")
+        .values_list("payload", flat=True)
+        .first()
+    )
+    entities = ((latest or {}).get("pan_india") or {}).get("entities") or []
+    names.extend(
+        entity.get("keyword_used") for entity in entities if isinstance(entity, dict)
+    )
+    queries = []
+    seen = set()
+    for name in names:
+        text = str(name or "").strip()
+        key = text.casefold()
+        if text and key not in seen:
+            seen.add(key)
+            queries.append(text.casefold())
+    return queries
+
+
+def merge_seed_rows(detail, seeded, queries):
+    """Replace a seed's partial top-click rows with its complete daily rows."""
+    returned = {
+        row["keys"][0].casefold()
+        for row in seeded
+        if row.get("keys") and row["keys"][0].casefold() in {q.casefold() for q in queries}
+    }
+    kept = [
+        row
+        for row in detail
+        if not row.get("keys") or row["keys"][0].casefold() not in returned
+    ]
+    return kept + seeded
+
+
+def save_partition(job, day, search_type, reports, truncated=None):
     with transaction.atomic():
         check_lease(job)
+        write_partition(job.prop_id, day, search_type, reports, truncated)
+
+
+def write_partition(prop_id, day, search_type, reports, truncated=None):
+    if truncated is None:
+        truncated = len(reports["detail"]) >= providers.detail_limit()
+    with transaction.atomic():
         part, _ = Partition.objects.update_or_create(
-            prop_id=job.prop_id,
+            prop_id=prop_id,
             day=day,
             search_type=search_type,
-            defaults={
-                "source": reports,
-                "truncated": len(reports["detail"]) >= providers.detail_limit(),
-            },
+            defaults={"source": reports, "truncated": truncated},
         )
         Fact.objects.filter(partition=part).delete()
         for grain, rows in reports.items():
@@ -81,7 +124,63 @@ def save_partition(job, day, search_type, reports):
 
             for batch in batched(facts(), 1000):
                 Fact.objects.bulk_create(batch, batch_size=1000)
-        Property.objects.filter(pk=job.prop_id).update(generation=F("generation") + 1)
+        Property.objects.filter(pk=prop_id).update(generation=F("generation") + 1)
+
+
+def final_reporting_day():
+    """Last Pacific date whose Search Console data Google has finalized."""
+    return datetime.now(ZoneInfo("America/Los_Angeles")).date() - timedelta(days=3)
+
+
+def store_day(prop, headers, day, kind):
+    """Read one live Search Console day and replace its local partition."""
+    reports = {
+        grain: providers.report(prop.site, headers, day, kind, grain)
+        for grain in providers.DIMENSIONS
+    }
+    if not reports["totals"]:
+        return False
+    capped = len(reports["detail"]) >= providers.detail_limit()
+    queries = comparison_queries(prop) if kind == "web" else []
+    if queries:
+        seeded = providers.report(prop.site, headers, day, kind, "detail", queries)
+        reports["detail"] = merge_seed_rows(reports["detail"], seeded, queries)
+    write_partition(prop.pk, day, kind, reports, capped)
+    return True
+
+
+def ensure_reported_days(prop, windows, search_type):
+    """Store finalized days the requested report does not already have."""
+    last = final_reporting_day()
+    needed = []
+    seen = set()
+    for start, end in windows:
+        day = start if not isinstance(start, str) else datetime.fromisoformat(start).date()
+        end = end if not isinstance(end, str) else datetime.fromisoformat(end).date()
+        end = min(end, last)
+        if end < day:
+            continue
+        stored = set(
+            Partition.objects.filter(
+                prop=prop, search_type=search_type, day__range=(day, end)
+            ).values_list("day", flat=True)
+        )
+        while day <= end:
+            if day not in stored and day not in seen:
+                seen.add(day)
+                needed.append(day)
+            day += timedelta(days=1)
+    if not needed:
+        return 0
+    headers = providers.gsc_token(prop.credential)
+    stored_count = 0
+    for day in needed:
+        if store_day(prop, headers, day, search_type):
+            stored_count += 1
+    if stored_count:
+        Property.objects.filter(pk=prop.pk).update(last_gsc=timezone.now())
+        prop.refresh_from_db()
+    return stored_count
 
 
 def sync_gsc(job, pool):
@@ -123,7 +222,16 @@ def sync_gsc(job, pool):
             if not reports["totals"]:
                 missing.append(str(day))
                 continue
-            save_partition(job, day, kind, reports)
+            capped = len(reports["detail"]) >= providers.detail_limit()
+            queries = comparison_queries(prop) if kind == "web" else []
+            if queries:
+                seeded = providers.report(
+                    prop.site, headers, day, kind, "detail", queries
+                )
+                reports["detail"] = merge_seed_rows(
+                    reports["detail"], seeded, queries
+                )
+            save_partition(job, day, kind, reports, capped)
     if missing:
         raise providers.SourceError(
             f"Source did not establish completeness for {len(missing)} partitions, starting with {missing[0]}."

@@ -64,18 +64,7 @@ const sections = [
 ];
 
 export function Wordmark() {
-  return (
-    <span className="oq-brand">
-      <span aria-hidden="true" className="oq-brand-mark">
-        <i />
-        <i />
-        <i />
-      </span>
-      <span>
-        Organ<span className="oq-brand-iq">IQ</span>
-      </span>
-    </span>
-  );
+  return <img className="oq-logo" src="/organiq-logo.png" alt="organIQ" />;
 }
 
 type ShellProps = {

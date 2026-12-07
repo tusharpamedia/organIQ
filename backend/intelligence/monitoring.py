@@ -9,6 +9,7 @@ from .analytics import (
     MEASURES,
     comparison_windows,
     coverage,
+    window_days,
     measured,
     overview_data,
     scoped,
@@ -86,7 +87,7 @@ def section_totals(prop, f, section, metric="clicks"):
     comparable = (
         f["comparison"] != "none"
         and coverage(prop, f, period) == days
-        and coverage(prop, f, windows) == days * len(windows)
+        and coverage(prop, f, windows) == window_days(windows)
     )
     old = (
         overview_data(scoped(prop, scope, windows, True), days) if comparable else None

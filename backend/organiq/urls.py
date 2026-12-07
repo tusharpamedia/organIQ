@@ -1,3 +1,4 @@
+from django.contrib import admin
 from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
@@ -15,6 +16,7 @@ from intelligence.api import (
 from intelligence.workspace_api import WorkspaceView, OnboardView, RedeemView
 
 urlpatterns = [
+    path("admin/", admin.site.urls),
     path("api/onboard/", OnboardView.as_view()),
     path("api/invitations/accept/", RedeemView.as_view()),
     path("api/properties/<int:pk>/workspace/<slug:resource>/", WorkspaceView.as_view()),

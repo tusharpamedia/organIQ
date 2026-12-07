@@ -78,10 +78,25 @@ export default function FilterBar({
               setError("Choose a start and end date in chronological order.");
               return;
             }
+            const custom = (draft.comparison || "previous") === "custom";
+            if (
+              custom &&
+              (!draft.compare_start ||
+                !draft.compare_end ||
+                draft.compare_start > draft.compare_end)
+            ) {
+              setError(
+                "Choose a comparison start and end date in chronological order.",
+              );
+              return;
+            }
+            const next = { ...draft };
+            if (!custom) {
+              delete next.compare_start;
+              delete next.compare_end;
+            }
             setError("");
-            apply(
-              Object.fromEntries(Object.entries(draft).filter(([, v]) => v)),
-            );
+            apply(Object.fromEntries(Object.entries(next).filter(([, v]) => v)));
             setOpen(false);
           }}
         >
@@ -134,6 +149,7 @@ export default function FilterBar({
           {Object.entries({
             comparison: [
               ["previous", "Previous period"],
+              ["custom", "Custom dates"],
               ["weekday", "Four prior matching weekday windows"],
               ["year", "52 weeks earlier"],
               ["none", "No comparison"],
@@ -176,6 +192,17 @@ export default function FilterBar({
               </select>
             </label>
           ))}
+          {(draft.comparison || "previous") === "custom" &&
+            (["compare_start", "compare_end"] as const).map((k) => (
+              <label key={k}>
+                {k === "compare_start" ? "Compare from" : "Compare through"}
+                <input
+                  type="date"
+                  value={draft[k] || ""}
+                  onChange={(e) => change(k, e.target.value)}
+                />
+              </label>
+            ))}
           {Object.entries({
             country: "Country (3-letter code)",
             keyword: "Query contains",
