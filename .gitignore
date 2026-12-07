@@ -17,3 +17,9 @@ frontend/.next/
 .DS_Store
 
 .ruff_cache/
+.cursor/
+backend/staticfiles/
+*.p12
+*.key
+service-account*.json
+serviceAccount*.json

@@ -1,0 +1,68 @@
+# Free Render resources only. The existing Neon database is supplied as NEON_DB_URI.
+# Do not apply this Blueprint on top of services that were created separately with the
+# same names unless those services are adopted deliberately.
+services:
+  - type: web
+    name: organiq-api
+    runtime: python
+    plan: free
+    region: oregon
+    branch: main
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: gunicorn organiq.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --timeout 120
+    autoDeployTrigger: commit
+    healthCheckPath: /api/health/
+    buildFilter:
+      paths:
+        - backend/**
+        - render.yaml
+      ignoredPaths: []
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.11"
+      - key: ORGANIQ_HTTPS
+        value: "1"
+      - key: SOS_BASE_URL
+        value: https://insightx.performacemedia.com
+      - key: GSC_DETAIL_ROWS_PER_DAY
+        value: "2000"
+      - key: DB_POOL_SIZE
+        value: "2"
+      - key: DJANGO_SECRET_KEY
+        sync: false
+      - key: NEON_DB_URI
+        sync: false
+      - key: ANTHROPIC_API
+        sync: false
+      - key: GSC_CREDENTIALS_DEFAULT_JSON
+        sync: false
+      - key: SOS_BEARER_TOKEN
+        sync: false
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
+
+  - type: web
+    name: organiq-web
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npx next start --hostname 0.0.0.0 --port $PORT
+    autoDeployTrigger: commit
+    healthCheckPath: /
+    buildFilter:
+      paths:
+        - frontend/**
+        - render.yaml
+      ignoredPaths: []
+    envVars:
+      - key: NODE_VERSION
+        value: "22.21.0"
+      - key: DJANGO_INTERNAL_URL
+        fromService:
+          name: organiq-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

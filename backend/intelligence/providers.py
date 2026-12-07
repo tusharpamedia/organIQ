@@ -70,12 +70,17 @@ def fetch(method, url, **kwargs):
 def gsc_token(alias):
     if not re.fullmatch(r"[a-zA-Z0-9_]+", alias):
         raise SourceError("Invalid credential alias.")
+    inline = os.getenv(f"GSC_CREDENTIALS_{alias.upper()}_JSON", "").strip()
     location = os.getenv(
         f"GSC_CREDENTIALS_{alias.upper()}",
         "GOOGLE_SEARCH_CONSOLE.json" if alias == "default" else "",
     )
     try:
-        data = json.loads((settings.ROOT / Path(location)).read_text())
+        data = (
+            json.loads(inline)
+            if inline
+            else json.loads((settings.ROOT / Path(location)).read_text())
+        )
         web = data.get("web") or data.get("installed")
         body = {
             "grant_type": "refresh_token",

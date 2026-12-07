@@ -44,6 +44,13 @@ def partition(job, day):
     )
 
 
+class HealthTests(TestCase):
+    def test_health_checks_the_database_without_authentication(self):
+        response = self.client.get("/api/health/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+
+
 class AnalyticsTests(TestCase):
     def setUp(self):
         cache.clear()
