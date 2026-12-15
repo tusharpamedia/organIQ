@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
+  Activity,
   Files,
   Globe2,
   LayoutDashboard,
@@ -26,39 +27,66 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { askOrganiq } from "../lib/data";
 
 const sections = [
   {
-    title: "Analytics",
+    title: "Daily",
+    items: [{ id: "overview", label: "Today", Icon: LayoutDashboard }],
+  },
+  {
+    title: "Demand",
     items: [
-      { id: "overview", label: "Executive overview", Icon: LayoutDashboard },
-      { id: "keywords", label: "Keyword intelligence", Icon: Search },
-      { id: "pages", label: "Content & pages", Icon: Files },
-      { id: "market", label: "Market demand", Icon: Globe2 },
+      { id: "keywords", label: "Keywords", Icon: Search },
+      { id: "pages", label: "Pages", Icon: Files },
+      { id: "market", label: "Competitors", Icon: Globe2 },
     ],
   },
   {
-    title: "Workspace",
+    title: "Intelligence",
     items: [
-      { id: "sections", label: "Sections", Icon: Layers },
-      { id: "initiatives", label: "Initiatives", Icon: Flag },
-      { id: "monitor", label: "Monitoring and brief", Icon: ListChecks },
-      { id: "investigations", label: "Ask organIQ", Icon: Search },
-      { id: "brain", label: "Website Brain", Icon: NotebookPen },
-      { id: "views", label: "Saved views", Icon: Bookmark },
-      { id: "settings", label: "Settings", Icon: Settings },
+      // Chatbot is turned off for now. Set askOrganiq to show this again.
+      ...(askOrganiq
+        ? [{ id: "investigations", label: "Ask organIQ", Icon: Search }]
+        : []),
+      { id: "brain", label: "organIQ Brain", Icon: NotebookPen },
     ],
   },
   {
-    title: "Growth",
+    title: "Site sections",
+    items: [{ id: "sections", label: "Site sections", Icon: Layers }],
+  },
+  {
+    title: "Site health",
     items: [
-      { id: "opportunities", label: "Opportunity centre", Icon: Telescope },
+      { id: "health", label: "Crawl & vitals", Icon: Activity },
+    ],
+  },
+  {
+    title: "Business",
+    items: [
+      { id: "conversions", label: "Conversions (GA4)", Icon: SquareMousePointer },
+    ],
+  },
+  {
+    title: "Actions",
+    items: [
+      { id: "opportunities", label: "Opportunities", Icon: Telescope },
+      { id: "initiatives", label: "Recommendations", Icon: Flag },
+      { id: "monitor", label: "Alerts", Icon: ListChecks },
+      { id: "alerts", label: "Insights", Icon: Bell },
       {
         id: "forecast",
         label: "Traffic forecasting",
         Icon: ChartNoAxesCombined,
       },
-      { id: "alerts", label: "Insights & alerts", Icon: Bell },
+    ],
+  },
+  {
+    title: "Admin",
+    items: [
+      { id: "settings", label: "Settings & data health", Icon: Settings },
+      { id: "views", label: "Saved views", Icon: Bookmark },
     ],
   },
 ];
@@ -291,11 +319,12 @@ export function Shell({
             <AudioLines size={17} /> Share of Search
           </h3>
           <dl>
-            <dt>Market demand</dt>
+            <dt>Competitors</dt>
             <dd>
-              Keyword Planner estimates describe search demand for the selected
-              brand and comparison set. Check the reported geography and period
-              before comparing them with your site’s organic performance.
+              Share of Search describes demand for the selected brand and the
+              comparison set. It is not Semrush, Similarweb, or AI-answer
+              coverage. Check the reported geography and period before comparing
+              it with Search Console clicks.
             </dd>
           </dl>
         </div>

@@ -67,7 +67,7 @@ def fetch(method, url, **kwargs):
         raise SourceError(f"Source returned HTTP {response.status_code}.")
 
 
-def gsc_token(alias):
+def load_google_credentials(alias):
     if not re.fullmatch(r"[a-zA-Z0-9_]+", alias):
         raise SourceError("Invalid credential alias.")
     inline = os.getenv(f"GSC_CREDENTIALS_{alias.upper()}_JSON", "").strip()
@@ -82,21 +82,63 @@ def gsc_token(alias):
             else json.loads((settings.ROOT / Path(location)).read_text())
         )
         web = data.get("web") or data.get("installed")
-        body = {
-            "grant_type": "refresh_token",
-            "client_id": web["client_id"],
-            "client_secret": web["client_secret"],
-            "refresh_token": data["token"]["refresh_token"],
-        }
+        if not web["client_id"] or not web["client_secret"]:
+            raise KeyError
     except (KeyError, TypeError, OSError, ValueError):
         raise SourceError(
             "Search Console credentials are missing or incomplete."
         ) from None
+    return data, web
+
+
+def gsc_token(alias):
+    data, web = load_google_credentials(alias)
+    try:
+        refresh = data["token"]["refresh_token"]
+    except (KeyError, TypeError):
+        raise SourceError(
+            "Search Console credentials are missing or incomplete."
+        ) from None
     token = fetch(
-        "POST", "https://oauth2.googleapis.com/token", data=body, timeout=20
+        "POST",
+        "https://oauth2.googleapis.com/token",
+        data={
+            "grant_type": "refresh_token",
+            "client_id": web["client_id"],
+            "client_secret": web["client_secret"],
+            "refresh_token": refresh,
+        },
+        timeout=20,
     ).get("access_token")
     if not token:
         raise SourceError("Google did not return an access token.")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def ga4_token(alias):
+    """Refresh the Analytics token stored beside the Search Console token."""
+    data, web = load_google_credentials(alias)
+    refresh = (data.get("GA_Token") or {}).get("refresh_token")
+    if not refresh:
+        raise SourceError("Google Analytics credentials are missing.")
+    try:
+        response = requests.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "grant_type": "refresh_token",
+                "client_id": web["client_id"],
+                "client_secret": web["client_secret"],
+                "refresh_token": refresh,
+            },
+            timeout=20,
+        )
+    except requests.RequestException:
+        raise SourceError("Google Analytics connection failed.") from None
+    if response.status_code != 200:
+        raise SourceError("Google rejected the Analytics refresh token.")
+    token = response.json().get("access_token")
+    if not token:
+        raise SourceError("Google did not return an Analytics access token.")
     return {"Authorization": f"Bearer {token}"}
 
 

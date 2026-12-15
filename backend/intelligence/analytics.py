@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from django.core.cache import cache
 from django.db.models import Max, Q, Sum
 
-from .models import Fact, Market, Partition, PreparedReport, Section
+from .models import Annotation, Fact, Market, Partition, PreparedReport, Section
 
 MEASURES = {"c": Sum("clicks"), "i": Sum("impressions"), "p": Sum("position_sum")}
 METHOD = (
@@ -34,7 +34,7 @@ def default_filters(prop, search_type=None):
         days=3
     )
     return {
-        "start": last - timedelta(days=27),
+        "start": last - timedelta(days=6),
         "end": last,
         "comparison": "previous",
         "search_type": search_type,
@@ -104,6 +104,77 @@ def comparison_windows(f):
 
 def window_days(windows):
     return sum((end - start).days + 1 for start, end in windows)
+
+
+def latest_sections(prop):
+    chosen = {}
+    for section in Section.objects.filter(prop=prop).order_by("name", "-version"):
+        chosen.setdefault(section.name, section)
+    return list(chosen.values())
+
+
+def baseline_view(prop, f, comparison, detail):
+    """One comparison for the same dates, without changing the selected filter."""
+    probe = {**f, "comparison": comparison}
+    period, _ = range_pair(probe)
+    prior = comparison_windows(probe)
+    days = (period[1] - period[0]).days + 1
+    covered = coverage(prop, probe, period)
+    baseline_days = coverage(prop, probe, prior)
+    comparable = covered == days and baseline_days == window_days(prior)
+    total = overview_data(scoped(prop, probe, period, detail), covered)
+    baseline = (
+        overview_data(scoped(prop, probe, prior, detail), baseline_days)
+        if comparable
+        else None
+    )
+    if baseline and len(prior) > 1:
+        for key in ("clicks", "impressions"):
+            baseline[key] /= len(prior)
+    changes = {
+        k: round(total[k] - baseline[k], 3)
+        if baseline and total[k] is not None and baseline[k] is not None
+        else None
+        for k in total
+    }
+    return {
+        "comparison": comparison,
+        "label": (
+            "vs previous period"
+            if comparison == "previous"
+            else "vs 4-week weekday average"
+        ),
+        "comparable": comparable,
+        "windows": [[str(a), str(b)] for a, b in prior],
+        "changes": changes,
+    }
+
+
+def section_trends(prop, f, end):
+    """Daily clicks for each saved section over the 90 days ending on end."""
+    start = end - timedelta(days=89)
+    trends = []
+    for section in latest_sections(prop):
+        rows = (
+            scoped(prop, {**f, "section": section.pk}, (start, end), True)
+            .values("partition__day")
+            .annotate(c=Sum("clicks"))
+        )
+        by_day = {row["partition__day"]: row["c"] for row in rows}
+        trends.append(
+            {
+                "id": section.pk,
+                "name": section.name,
+                "points": [
+                    {
+                        "date": (start + timedelta(days=step)).isoformat(),
+                        "clicks": by_day.get(start + timedelta(days=step)),
+                    }
+                    for step in range(90)
+                ],
+            }
+        )
+    return trends
 
 
 def date_predicate(periods, field):
@@ -679,6 +750,24 @@ def build_report(prop, f, module):
         "actions": selected[:4],
         "alert_count": len(alerts),
         "action_count": len(selected),
+        "baselines": [
+            baseline_view(prop, f, kind, detail)
+            for kind in ("previous", "weekday")
+        ],
+        "section_trends": section_trends(prop, f, period[1]),
+        "trend_markers": [
+            {
+                "id": row["id"],
+                "day": row["day"].isoformat(),
+                "title": row["title"],
+            }
+            for row in Annotation.objects.filter(
+                prop=prop,
+                day__range=(period[1] - timedelta(days=89), period[1]),
+            )
+            .order_by("day")
+            .values("id", "day", "title")
+        ],
         "estimated_clicks": gaps
         if any(r["peer_ctr"] is not None for r in keywords)
         else None,

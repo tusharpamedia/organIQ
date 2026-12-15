@@ -8,7 +8,7 @@ Open the dashboard, sign in with the workspace account, and choose **foundit** i
 
 Every analytics page uses the dates in **Filters**.
 
-- **Latest 28 days** is the current period. On this workspace that has been a window such as 6 November–3 December 2026.
+- **Latest 7 days** is the current period. The cards also show the four-week weekday average for those same dates.
 - The line above the metrics names the comparison, for example **Comparing 2026-11-06 – 2026-12-03 with 2026-10-09 – 2026-11-05**. The second range is the previous period of the same length.
 - **vs comparison** is the current number minus the earlier number. For clicks and impressions, a minus is a loss. For average position, a plus means the result moved down the page, which is worse. Position 1 is the top result.
 - **pp** means percentage points. A click-through rate change from 7.1% to 4.8% is −2.3 pp.

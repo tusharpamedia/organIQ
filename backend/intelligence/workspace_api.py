@@ -592,8 +592,12 @@ class WorkspaceView(APIView):
                     AlertEvent.objects.select_for_update(), prop=p, pk=data.pop("id")
                 )
                 member_name(p, data.get("owner"))
-                if data["status"] == "dismissed" and not data.get("reason"):
-                    raise ValidationError("Record the dismissal reason.")
+                if data["status"] in ("dismissed", "resolved") and not str(
+                    data.get("reason") or ""
+                ).strip():
+                    raise ValidationError(
+                        "Record what happened before closing the alert."
+                    )
                 if data["status"] == "snoozed" and (
                     not data.get("snooze_until")
                     or data["snooze_until"] <= pacific_today()

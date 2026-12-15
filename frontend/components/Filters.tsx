@@ -48,7 +48,7 @@ export default function FilterBar({
           }}
         >
           <CalendarDays size={16} />
-          {values.start || values.end ? "Custom dates" : "Latest 28 days"}
+          {values.start || values.end ? "Custom dates" : "Latest 7 days"}
         </button>
         <button
           className="btn"

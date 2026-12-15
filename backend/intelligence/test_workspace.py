@@ -181,6 +181,9 @@ class PilotTests(TestCase):
             self.post("alerts", {"id": a.id, "status": "dismissed"}).status_code, 400
         )
         self.assertEqual(
+            self.post("alerts", {"id": a.id, "status": "resolved"}).status_code, 400
+        )
+        self.assertEqual(
             self.post(
                 "alerts",
                 {

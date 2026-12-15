@@ -347,6 +347,8 @@ function Dashboard({
             setOptions(f);
           }}
           navigate={navigate}
+          siteId={site.id}
+          filterParams={params.toString()}
         />
       ) : (
         !status.error && <Loading />

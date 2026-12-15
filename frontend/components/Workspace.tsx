@@ -3,12 +3,14 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  askOrganiq,
   num,
   stamp,
   type Filters,
   type Site,
   type Session,
 } from "../lib/data";
+import { Ga4Table, useGa4 } from "./Ga4";
 
 export const workspacePages = [
   "sections",
@@ -18,6 +20,8 @@ export const workspacePages = [
   "brain",
   "settings",
   "views",
+  "health",
+  "conversions",
 ];
 type Section = {
   id: number;
@@ -464,6 +468,54 @@ export function Contributions({
   );
 }
 
+function Conversions({
+  site,
+  filters,
+}: {
+  site: number;
+  filters: Filters;
+}) {
+  const params = new URLSearchParams(
+    Object.entries(filters).filter(([, value]) => Boolean(value)),
+  ).toString();
+  const ga4 = useGa4(site, params);
+  if (ga4.isLoading) return <p className="panel-body">Loading Analytics…</p>;
+  if (ga4.error) return <p className="notice error">{ga4.error.message}</p>;
+  if (!ga4.data?.connected) {
+    return (
+      <article className="panel">
+        <div className="panel-head">
+          <h2>Organic applications</h2>
+        </div>
+        <div className="panel-body">
+          <p>{ga4.data?.detail || "Google Analytics is not available."}</p>
+        </div>
+      </article>
+    );
+  }
+  return (
+    <>
+      <article className="panel">
+        <div className="panel-head">
+          <h2>Organic applications</h2>
+          <span className="badge">{num(ga4.data.applications)}</span>
+        </div>
+        <div className="panel-body">
+          <p>
+            {num(ga4.data.sessions)} organic sessions ·{" "}
+            {ga4.data.per_session == null
+              ? "No application event"
+              : `${ga4.data.per_session.toFixed(2)} applications per session`}
+            {ga4.data.event ? ` · event ${ga4.data.event}` : ""}.
+          </p>
+          {ga4.data.detail && <p>{ga4.data.detail}</p>}
+        </div>
+      </article>
+      <Ga4Table report={ga4.data} />
+    </>
+  );
+}
+
 export function Workspace({
   id,
   site,
@@ -596,6 +648,28 @@ export function Workspace({
         <p className="notice error" role="alert">
           {change.error.message}
         </p>
+      )}
+      {id === "health" && (
+        <article className="panel">
+          <div className="panel-head">
+            <h2>Crawl, indexing, and Core Web Vitals</h2>
+          </div>
+          <div className="panel-body">
+            <p>
+              The daily view can show Googlebot errors, soft 404s, sitemap
+              failures, and mobile LCP, INP, and CLS once those sources are
+              connected. Search Console does not include server logs or Chrome
+              UX Report field data.
+            </p>
+            <p className="muted">
+              No sample numbers are shown. Connect the source before using this
+              page in a review.
+            </p>
+          </div>
+        </article>
+      )}
+      {id === "conversions" && (
+        <Conversions site={site.id} filters={filters} />
       )}
       {id === "sections" && (
         <>
@@ -881,7 +955,7 @@ export function Workspace({
                           { ...owner, value: e.owner },
                           {
                             key: "reason",
-                            label: "Decision or dismissal reason",
+                            label: "What happened (required to dismiss or resolve)",
                             optional: true,
                           },
                           {
@@ -993,7 +1067,17 @@ export function Workspace({
           </Panel>
         </>
       )}
-      {id === "investigations" && (
+      {id === "investigations" && !askOrganiq && (
+        <article className="panel">
+          <div className="panel-head">
+            <h2>Ask organIQ</h2>
+          </div>
+          <div className="panel-body">
+            <p>The chatbot is turned off for now.</p>
+          </div>
+        </article>
+      )}
+      {id === "investigations" && askOrganiq && (
         <>
           {write && (
             <Panel title="Ask organIQ">

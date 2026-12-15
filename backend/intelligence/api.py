@@ -34,6 +34,7 @@ from .models import (
     WorkspaceRole,
     PreparedReport,
 )
+from .ga4 import organic_applications
 from .providers import SourceError
 from .tasks import ensure_reported_days, queue_refresh
 
@@ -426,3 +427,18 @@ class InsightView(APIView):
         return insight_response(
             queue_insight(prop, signature, current[1], request.user)
         )
+
+
+class Ga4View(APIView):
+    @extend_schema(
+        parameters=[FilterFields],
+        responses=OpenApiTypes.OBJECT,
+        description="Organic Search sessions and application events from Google Analytics 4.",
+    )
+    def get(self, request, pk):
+        prop = get_object_or_404(member_properties(request.user), pk=pk)
+        filters = report_filters(prop, request.query_params)
+        try:
+            return Response(organic_applications(prop, filters["start"], filters["end"]))
+        except SourceError as exc:
+            return Response({"connected": False, "detail": str(exc)})

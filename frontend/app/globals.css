@@ -497,6 +497,9 @@ dialog::backdrop {
   color: var(--muted);
   font-size: 0.8125rem;
 }
+.kpi-note div + div {
+  margin-top: 0.2rem;
+}
 .columns,
 .grid-two {
   display: grid;

@@ -63,6 +63,19 @@ export type Report = {
   actions?: Action[];
   action_count?: number;
   alert_count?: number;
+  baselines?: {
+    comparison: string;
+    label: string;
+    comparable: boolean;
+    windows: string[][];
+    changes: Measures;
+  }[];
+  section_trends?: {
+    id: number;
+    name: string;
+    points: { date: string; clicks: number | null }[];
+  }[];
+  trend_markers?: { id: number; day: string; title: string }[];
   estimated_clicks?: number | null;
   top_pages?: Entity[];
   declining_pages?: Entity[];
@@ -98,56 +111,66 @@ export type Session = {
   csrf: string;
 };
 export type Filters = Record<string, string>;
+/** Ask organIQ stays in the code and is hidden until the chatbot is turned back on. */
+export const askOrganiq = false;
 export const modules: Record<string, [string, string]> = {
-  sections: ["Sections", "Compare saved URL segments and frozen cohorts."],
+  sections: [
+    "Site sections",
+    "Compare saved URL groups, such as search listings, job pages, and guides.",
+  ],
   initiatives: [
-    "Initiatives and annotations",
-    "Track launches, changes and their observed outcomes.",
+    "Recommendations",
+    "Log launches, sitemap submissions, and what happened after they went live.",
   ],
   monitor: [
-    "Monitoring and brief",
-    "Review daily priorities, manage rules and investigate alerts.",
+    "Alerts",
+    "Rules that compare a day with the four previous matching weekdays.",
   ],
   investigations: [
     "Ask organIQ",
-    "Investigate performance with scoped evidence and reusable playbooks.",
+    "Ask about the dates and section you selected. Numbers come from stored Search Console evidence.",
   ],
   brain: [
-    "Website Brain",
-    "Review findings and preserve decisions and outcomes for this property.",
+    "organIQ Brain",
+    "Decisions, causes, and outcomes this workspace can reuse.",
   ],
   settings: [
-    "Workspace settings",
-    "Inspect data quality, ingestion history and workspace access.",
+    "Settings & data health",
+    "Latest imported day, missing dates, members, and roles.",
   ],
-  views: [
-    "Saved views",
-    "Save and share filtered reports with your workspace.",
-  ],
+  views: ["Saved views", "Reopen a filter setup you use often."],
   overview: [
-    "Executive overview",
-    "Organic performance and the actions that deserve attention.",
+    "Today",
+    "What changed in the selected dates, and which checks still need a source we do not have.",
   ],
   keywords: [
-    "Keyword intelligence",
-    "Find searches where stronger visibility can earn more clicks.",
+    "Keywords",
+    "Queries Foundit captured in Search Console. Google Ads search volume is not connected.",
   ],
-  pages: ["Content & pages", "Identify pages to refresh, protect or grow."],
+  pages: ["Pages", "Landing pages to refresh, protect, or investigate."],
   market: [
-    "Market demand",
-    "Compare brand demand across India with your observed search visibility.",
+    "Competitors",
+    "Share of Search for the configured brands. Semrush and Similarweb are not connected.",
   ],
   opportunities: [
-    "Opportunity centre",
-    "Prioritise actions using search evidence, effort and estimated impact.",
+    "Opportunities",
+    "Actions ranked from Search Console evidence, effort, and estimated clicks.",
   ],
   forecast: [
     "Traffic forecasting",
-    "Explore how a change in click-through rate or position could affect traffic.",
+    "One change at a time, using impressions already observed.",
   ],
   alerts: [
-    "Insights & alerts",
-    "Investigate changes in traffic, visibility and click-through rate.",
+    "Insights",
+    "Click, ranking, and click-through changes in the selected comparison.",
+  ],
+  health: [
+    "Crawl & vitals",
+    "Crawl errors and Core Web Vitals need sources that are not connected.",
+  ],
+  conversions: [
+    "Conversions (GA4)",
+    "Organic Search sessions and applications from Google Analytics.",
   ],
 };
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
