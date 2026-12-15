@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, stamp, type Filters } from "../lib/data";
+import { api, shownNotice, stamp, type Filters } from "../lib/data";
 
 type Insight =
   | {
@@ -80,7 +80,8 @@ export default function PeriodInsights({
             ? !authorized
               ? "An analyst can generate a brief for this period."
               : "Generate a brief with Claude Sonnet 5. Anthropic receives dates, search KPIs and page-level metrics. Page URLs and query text stay in OrganIQ."
-            : (result?.status !== "ready" && result?.message) ||
+            : (result?.status !== "ready" &&
+                shownNotice(result?.message)) ||
               "Checking for saved insights…");
 
   return (

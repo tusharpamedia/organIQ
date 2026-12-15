@@ -16,6 +16,7 @@ import { Blank, Reports } from "../components/Reports";
 import {
   api,
   modules,
+  shownNotice,
   stamp,
   type Report,
   type Session,
@@ -294,13 +295,15 @@ function Dashboard({
           setOptions({});
         }}
       />
-      {refresh.error && <ErrorBox error={refresh.error} />}
+      {shownNotice(refresh.error?.message) && (
+        <ErrorBox error={refresh.error!} />
+      )}
       {status.error && (
         <ErrorBox error={status.error} retry={() => status.refetch()} />
       )}
-      {status.data?.job?.message && (
+      {shownNotice(status.data?.job?.message) && (
         <div className="notice" role="status">
-          {status.data.job.message}
+          {shownNotice(status.data?.job?.message)}
         </div>
       )}
       {sharedError && (

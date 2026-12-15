@@ -1,3 +1,4 @@
+import os
 from datetime import date, timedelta
 from unittest.mock import patch
 
@@ -242,6 +243,17 @@ class AnalyticsTests(TestCase):
     def test_duplicate_refresh_coalesced(self, delay):
         self.assertEqual(queue_refresh(self.prop).id, self.job.id)
         delay.assert_not_called()
+
+    @patch.dict(os.environ, {"REDIS_URL": ""})
+    @patch("intelligence.tasks.threading.Thread")
+    def test_refresh_runs_in_process_when_redis_is_absent(self, thread):
+        self.job.status = "complete"
+        self.job.save()
+        job = queue_refresh(self.prop)
+        self.assertEqual(job.status, "queued")
+        self.assertNotEqual(job.id, self.job.id)
+        thread.assert_called_once()
+        thread.return_value.start.assert_called_once()
 
     @patch(
         "intelligence.tasks.providers.gsc_token",

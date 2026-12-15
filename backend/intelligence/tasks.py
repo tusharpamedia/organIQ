@@ -1,5 +1,6 @@
 import logging
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -13,6 +14,32 @@ from . import providers
 from .models import Fact, Market, Partition, Property, Refresh
 
 log = logging.getLogger(__name__)
+
+
+def broker_configured():
+    return bool(os.getenv("REDIS_URL", "").strip())
+
+
+def _run_locally(task, args):
+    from django.db import close_old_connections
+
+    close_old_connections()
+    try:
+        task(*args)
+    except Exception:
+        log.exception("In-process task %s failed", getattr(task, "name", task))
+    finally:
+        close_old_connections()
+
+
+def dispatch(task, *args):
+    """Use Celery when Redis is configured. Otherwise run in this process."""
+    if broker_configured():
+        task.delay(*args)
+        return
+    threading.Thread(
+        target=_run_locally, args=(task, args), daemon=True
+    ).start()
 
 
 def queue_refresh(prop, start=None, end=None):
@@ -31,7 +58,7 @@ def queue_refresh(prop, start=None, end=None):
             return job
         job = Refresh.objects.create(prop=prop, backfill_start=start, backfill_end=end)
     try:
-        sync_property.delay(str(job.pk))
+        dispatch(sync_property, str(job.pk))
     except Exception:
         Refresh.objects.filter(pk=job.pk, status="queued").update(
             status="failed", message="Queue unavailable. Check Redis and retry."
@@ -302,7 +329,7 @@ def sync_property(job_id):
 
         prop.refresh_from_db()
         prepare_reports(prop)
-        daily_for_property.delay(prop.pk)
+        dispatch(daily_for_property, prop.pk)
 
 
 @shared_task

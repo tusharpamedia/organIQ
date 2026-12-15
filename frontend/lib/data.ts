@@ -189,6 +189,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     );
   return data;
 }
+export function shownNotice(message?: string | null) {
+  if (!message) return "";
+  if (/redis|queue unavailable|worker queue|check the worker/i.test(message))
+    return "";
+  return message;
+}
 export const num = (n: number | null | undefined, d = 0) =>
   n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: d });
 export const stamp = (s: string | null | undefined) =>
