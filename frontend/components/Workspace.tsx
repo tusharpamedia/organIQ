@@ -3,7 +3,6 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
-  askOrganiq,
   num,
   stamp,
   type Filters,
@@ -41,29 +40,6 @@ type Note = {
   control_id: number | null;
   outcome: string;
 };
-type Rule = {
-  id: number;
-  name: string;
-  severity: string;
-  metric: string;
-  absolute: number;
-  relative: number;
-  min_volume: number;
-  persistence: number;
-  enabled: boolean;
-  section_id: number | null;
-};
-type Event = {
-  id: number;
-  rule__name: string;
-  rule__severity: string;
-  first_day: string;
-  last_day: string;
-  status: string;
-  owner: string;
-  reason: string;
-  evidence: { day: string; value: number; baseline: number }[];
-};
 type Comparison = {
   id: number;
   name: string;
@@ -74,18 +50,6 @@ type Comparison = {
   position: number | null;
   change: number | null;
 };
-type Brief = {
-  day?: string;
-  generated?: string;
-  data_through?: string;
-  stale: boolean;
-  metrics?: { clicks: number };
-  baseline_clicks: number | null;
-  alerts: Event[];
-  initiatives: Note[];
-  next_actions: string[];
-  false_positives: { rule__name: string; reason: string }[];
-};
 type Saved = {
   audience: string;
   id: number;
@@ -94,21 +58,7 @@ type Saved = {
   filters: Record<string, string | number>;
   kpis: string[];
 };
-type Review = {
-  id: number;
-  case_id: number;
-  case__question: string;
-  verdict: string;
-  cause: string;
-  action: string;
-  owner: string;
-  outcome: string;
-  evaluate_on: string;
-  action_date: string;
-  actor__username: string;
-  created: string;
-};
-type Answer = {
+export type Answer = {
   group_metric?: string;
   launches?: {
     title: string;
@@ -147,7 +97,7 @@ type Answer = {
   >;
   findings?: { observation: string; next_check: string; fact: string }[];
 };
-type Case = {
+export type Case = {
   id: number;
   question: string;
   playbook: string;
@@ -190,8 +140,6 @@ const sectionOptions = (
   ["", empty],
   ...items.map((s): Option => [String(s.id), s.name + " · v" + s.version]),
 ];
-const dayNow = () =>
-  new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="panel">
@@ -200,7 +148,7 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
     </section>
   );
 }
-function Form({
+export function Form({
   fields,
   submit,
   button,
@@ -295,13 +243,6 @@ function useResource<T>(
     enabled,
     queryFn: () =>
       api<T>(`properties/${site}/workspace/${resource}/?${params}`),
-    refetchInterval: (q) =>
-      resource === "cases" &&
-      (q.state.data as Case[] | undefined)?.some((c) =>
-        ["queued", "running"].includes(c.status),
-      )
-        ? 3000
-        : false,
   });
 }
 export function AccessTools({
@@ -372,100 +313,6 @@ export function AccessTools({
         </details>
       )}
     </div>
-  );
-}
-
-export function Morning({
-  site,
-  navigate,
-}: {
-  site: number;
-  navigate: (id: string) => void;
-}) {
-  const q = useResource<Brief>(site, "brief", true);
-  if (q.error) return <p role="alert">{q.error.message}</p>;
-  if (!q.data?.day)
-    return (
-      <section className="panel">
-        <h2>Morning brief</h2>
-        <p>
-          {q.isLoading
-            ? "Loading priorities…"
-            : "The first scheduled brief is pending."}
-        </p>
-        <button className="btn" onClick={() => navigate("monitor")}>
-          Open monitoring
-        </button>
-      </section>
-    );
-  const b = q.data;
-  return (
-    <Panel title="Morning brief">
-      <p>
-        GSC through {b.data_through || "awaiting sync"} · Prepared{" "}
-        {stamp(b.generated)}
-      </p>
-      {b.stale && (
-        <p className="notice">
-          The source is behind its expected date. Check freshness before
-          investigating movement.
-        </p>
-      )}
-      {b.metrics && (
-        <p>
-          <strong>{num(b.metrics.clicks)} clicks</strong> on the latest source
-          day · Prior four matching weekdays averaged{" "}
-          {num(b.baseline_clicks, 1)}.
-        </p>
-      )}
-      {b.alerts?.length ? (
-        <ul>
-          {b.alerts.slice(0, 4).map((x) => (
-            <li key={x.id}>
-              <strong>{x.rule__severity}</strong> · {x.rule__name} ·{" "}
-              {x.owner || "Unassigned"}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>No open rule alerts in this brief.</p>
-      )}
-      {b.next_actions?.map((x) => (
-        <p key={x}>{x}</p>
-      ))}
-      {b.false_positives?.map((x, i) => (
-        <small key={i}>
-          {x.rule__name} · Dismissed because {x.reason}
-        </small>
-      ))}
-      <button className="btn" onClick={() => navigate("monitor")}>
-        Review monitoring
-      </button>
-    </Panel>
-  );
-}
-
-export function Contributions({
-  site,
-  params,
-}: {
-  site: number;
-  params: string;
-}) {
-  const q = useResource<Comparison[]>(site, "comparisons", true, params);
-  if (!q.data?.length) return null;
-  return (
-    <Panel title="Sections driving change">
-      <p>Observed detail rows · Sections may overlap.</p>
-      <div className="simple-list">
-        {q.data.slice(0, 5).map((x) => (
-          <div key={x.id}>
-            <span>{x.name}</span>
-            <strong>{num(x.change, 1)} click change</strong>
-          </div>
-        ))}
-      </div>
-    </Panel>
   );
 }
 
@@ -544,7 +391,7 @@ export function Workspace({
   const sections = useResource<Section[]>(
     pk,
     "sections",
-    ["sections", "initiatives", "monitor", "investigations"].includes(id),
+    id === "sections",
   );
   const comparisons = useResource<Comparison[]>(
     pk,
@@ -552,25 +399,12 @@ export function Workspace({
     id === "sections",
     params,
   );
-  const notes = useResource<Note[]>(pk, "annotations", id === "initiatives");
-  const rules = useResource<Rule[]>(pk, "rules", id === "monitor");
-  const events = useResource<Event[]>(
-    pk,
-    "alerts",
-    id === "monitor" || id === "investigations",
-  );
-  const cases = useResource<Case[]>(
-    pk,
-    "cases",
-    id === "investigations" || id === "brain",
-  );
-  const reviews = useResource<Review[]>(pk, "reviews", id === "brain");
   const views = useResource<Saved[]>(pk, "views", id === "views");
   const health = useResource<Health>(pk, "quality", id === "settings", params);
   const members = useResource<{ name: string; role: string }[]>(
     pk,
     "members",
-    ["settings", "investigations", "monitor", "brain"].includes(id),
+    id === "settings",
   );
   const audit = useResource<
     {
@@ -580,10 +414,7 @@ export function Workspace({
       details: unknown;
     }[]
   >(pk, "audit", id === "settings" && admin);
-  const [imported, setImported] = useState("");
   const [invite, setInvite] = useState("");
-  const [opened, setOpened] = useState<number | null>(null);
-  const [alertId, setAlertId] = useState("");
   const [shared, setShared] = useState("");
   const change = useMutation({
     mutationFn: ({ r, data }: { r: string; data: unknown }) =>
@@ -607,15 +438,6 @@ export function Workspace({
   const save = (r: string, data: unknown) => change.mutateAsync({ r, data });
   const all = sections.data || [],
     opts = sectionOptions(all);
-  const owner: Field = {
-    key: "owner",
-    label: "Action owner",
-    optional: true,
-    options: [
-      ["", "Unassigned"],
-      ...(members.data || []).map((x): Option => [x.name, x.name]),
-    ],
-  };
   const selectScope = (section: number, day?: string) => {
     const next = { ...filters, section: String(section) } as Filters;
     if (day) {
@@ -628,11 +450,6 @@ export function Workspace({
   const errors = [
     sections,
     comparisons,
-    notes,
-    rules,
-    events,
-    cases,
-    reviews,
     views,
     health,
     members,
@@ -649,25 +466,6 @@ export function Workspace({
         <p className="notice error" role="alert">
           {change.error.message}
         </p>
-      )}
-      {id === "health" && (
-        <article className="panel">
-          <div className="panel-head">
-            <h2>Crawl, indexing, and Core Web Vitals</h2>
-          </div>
-          <div className="panel-body">
-            <p>
-              The daily view can show Googlebot errors, soft 404s, sitemap
-              failures, and mobile LCP, INP, and CLS once those sources are
-              connected. Search Console does not include server logs or Chrome
-              UX Report field data.
-            </p>
-            <p className="muted">
-              No sample numbers are shown. Connect the source before using this
-              page in a review.
-            </p>
-          </div>
-        </article>
       )}
       {id === "conversions" && (
         <Conversions site={site.id} filters={filters} />
@@ -775,464 +573,6 @@ export function Workspace({
               </details>
             ))}
           </Panel>
-        </>
-      )}
-      {id === "initiatives" && (
-        <>
-          <Panel title="Launches and annotations">
-            {write && (
-              <>
-                <button
-                  disabled={change.isPending}
-                  className="btn"
-                  onClick={async () => {
-                    try {
-                      const r = await save("sitemaps", {});
-                      setImported(
-                        "Added " +
-                          r.added +
-                          " dated events from " +
-                          r.total +
-                          " submitted sitemaps.",
-                      );
-                    } catch {}
-                  }}
-                >
-                  Import GSC sitemap submissions
-                </button>
-                {imported && <p role="status">{imported}</p>}
-              </>
-            )}
-            {(notes.data || []).length === 0 && <p>No recorded events.</p>}
-            {notes.data?.map((n) => (
-              <article className="action-card" key={n.id}>
-                <small>
-                  {n.day} · {n.kind}
-                </small>
-                <h3>{n.title}</h3>
-                <p>{n.note}</p>
-                {n.section_id && (
-                  <button
-                    className="btn"
-                    onClick={() => selectScope(n.section_id!, n.day)}
-                  >
-                    Launch dashboard
-                  </button>
-                )}{" "}
-                {n.control_id && (
-                  <button
-                    className="btn"
-                    onClick={() => selectScope(n.control_id!, n.day)}
-                  >
-                    Comparison cohort
-                  </button>
-                )}
-                {n.kind === "initiative" && (
-                  <>
-                    <LaunchMetrics site={pk} id={n.id} />
-                    <p>{n.outcome || "Outcome pending"}</p>
-                    {write && (
-                      <details>
-                        <summary>Record outcome</summary>
-                        <Form
-                          fields={[
-                            {
-                              key: "outcome",
-                              label: "Observed outcome",
-                              type: "textarea",
-                            },
-                          ]}
-                          button="Save outcome"
-                          submit={(v) => save("outcomes", { ...v, id: n.id })}
-                        />
-                      </details>
-                    )}
-                  </>
-                )}
-              </article>
-            ))}
-          </Panel>
-          {write && (
-            <Panel title="Add an event">
-              <Form
-                fields={[
-                  { key: "title", label: "Event or initiative name" },
-                  { key: "day", label: "Source date (Pacific)", type: "date" },
-                  {
-                    key: "kind",
-                    label: "Event type",
-                    options: choices(
-                      "release",
-                      "sitemap",
-                      "content",
-                      "experiment",
-                      "initiative",
-                      "note",
-                    ),
-                  },
-                  {
-                    key: "section",
-                    label: "Affected section or launch cohort",
-                    optional: true,
-                    options: opts,
-                  },
-                  {
-                    key: "control",
-                    label: "Comparison cohort",
-                    optional: true,
-                    options: sectionOptions(
-                      all.filter((x) => x.kind === "cohort"),
-                      "None",
-                    ),
-                  },
-                  {
-                    key: "note",
-                    label: "Release context or initiative goal",
-                    type: "textarea",
-                    optional: true,
-                  },
-                ]}
-                button="Add to timeline"
-                submit={(v) => save("annotations", v)}
-              />
-            </Panel>
-          )}
-        </>
-      )}
-      {id === "monitor" && (
-        <>
-          <Morning site={pk} navigate={navigate} />
-          {write && (
-            <button
-              className="btn"
-              disabled={change.isPending}
-              onClick={() => change.mutate({ r: "evaluate", data: {} })}
-            >
-              Evaluate rules and refresh brief
-            </button>
-          )}
-          <Panel title="Alert history">
-            {!events.data?.length && <p>No configured rule has fired.</p>}
-            {events.data?.map((e) => (
-              <article className="action-card" key={e.id}>
-                <h3>{e.rule__name}</h3>
-                <p>
-                  {e.rule__severity} · {e.status} · {e.first_day} – {e.last_day}{" "}
-                  · {e.owner || "Unassigned"}
-                </p>
-                {e.evidence.map((x) => (
-                  <p key={x.day}>
-                    {x.day} · {num(x.value, 2)} observed · {num(x.baseline, 2)}{" "}
-                    weekday baseline
-                  </p>
-                ))}
-                {e.reason && <p>{e.reason}</p>}
-                {write && (
-                  <>
-                    <button
-                      className="btn"
-                      onClick={() => {
-                        setAlertId(String(e.id));
-                        navigate("investigations");
-                      }}
-                    >
-                      Investigate alert
-                    </button>
-                    <details>
-                      <summary>Update alert</summary>
-                      <Form
-                        fields={[
-                          {
-                            key: "status",
-                            label: "Status",
-                            options: choices(
-                              "open",
-                              "dismissed",
-                              "snoozed",
-                              "resolved",
-                            ),
-                            value: e.status,
-                          },
-                          { ...owner, value: e.owner },
-                          {
-                            key: "reason",
-                            label: "What happened (required to dismiss or resolve)",
-                            optional: true,
-                          },
-                          {
-                            key: "snooze_until",
-                            label: "Snooze until",
-                            type: "date",
-                            optional: true,
-                          },
-                        ]}
-                        button="Update"
-                        submit={(v) =>
-                          save("alerts", {
-                            ...v,
-                            id: e.id,
-                            owner: v.owner || "",
-                          })
-                        }
-                      />
-                    </details>
-                  </>
-                )}
-              </article>
-            ))}
-          </Panel>
-          <Panel title="Monitoring rules">
-            {rules.data?.map((r) => (
-              <div className="action-card" key={r.id}>
-                <strong>{r.name}</strong>
-                <p>
-                  {r.metric} · {r.severity} · Minimum change {r.absolute} and{" "}
-                  {r.relative}% across {r.persistence} day(s) · Minimum baseline
-                  impressions {r.min_volume} ·{" "}
-                  {r.enabled ? "Enabled" : "Paused"}
-                </p>
-                {write && (
-                  <button
-                    className="btn"
-                    onClick={() =>
-                      change.mutate({
-                        r: "toggle-rule",
-                        data: { id: r.id, enabled: !r.enabled },
-                      })
-                    }
-                  >
-                    {r.enabled ? "Pause rule" : "Enable rule"}
-                  </button>
-                )}
-              </div>
-            ))}
-            {write && (
-              <Form
-                fields={[
-                  { key: "name", label: "Rule name" },
-                  {
-                    key: "metric",
-                    label: "Metric",
-                    options: choices(
-                      "clicks",
-                      "ctr",
-                      "position",
-                      "impressions",
-                    ),
-                  },
-                  {
-                    key: "section",
-                    label: "Scope",
-                    optional: true,
-                    options: opts,
-                  },
-                  {
-                    key: "absolute",
-                    label: "Minimum absolute loss (CTR in points)",
-                    type: "number",
-                    min: 0,
-                    value: "10",
-                  },
-                  {
-                    key: "relative",
-                    label: "Minimum relative loss (%)",
-                    type: "number",
-                    min: 0,
-                    value: "8",
-                  },
-                  {
-                    key: "min_volume",
-                    label: "Minimum average baseline impressions",
-                    type: "number",
-                    min: 1,
-                    value: "100",
-                  },
-                  {
-                    key: "persistence",
-                    label: "Consecutive days",
-                    type: "number",
-                    min: 1,
-                    max: 7,
-                    value: "2",
-                  },
-                  {
-                    key: "severity",
-                    label: "Severity",
-                    options: choices("medium", "high", "low"),
-                  },
-                ]}
-                button="Create rule"
-                submit={(v) => save("rules", v)}
-              />
-            )}
-          </Panel>
-        </>
-      )}
-      {id === "investigations" && !askOrganiq && (
-        <article className="panel">
-          <div className="panel-head">
-            <h2>Ask organIQ</h2>
-          </div>
-          <div className="panel-body">
-            <p>The chatbot is turned off for now.</p>
-          </div>
-        </article>
-      )}
-      {id === "investigations" && askOrganiq && (
-        <>
-          {write && (
-            <Panel title="Ask organIQ">
-              <Form
-                fields={[
-                  {
-                    key: "question",
-                    label: "Question about this property",
-                    type: "textarea",
-                    hint: "Uses the active report filters. Mention a saved section, device or matching weekdays to narrow the investigation.",
-                  },
-                  {
-                    key: "playbook",
-                    label: "Investigation playbook",
-                    options: [
-                      ["auto", "Select from question"],
-                      ["clicks", "Click decline"],
-                      ["ctr", "CTR decline"],
-                      ["position", "Ranking change"],
-                      ["launch", "Section launch"],
-                      ["discovery", "Discovery and indexation"],
-                    ],
-                  },
-                  {
-                    key: "alert",
-                    label: "Related alert",
-                    optional: true,
-                    value: alertId,
-                    options: [
-                      ["", "No linked alert"],
-                      ...(events.data || []).map((e): Option => [
-                        String(e.id),
-                        e.rule__name,
-                      ]),
-                    ],
-                  },
-                  { ...owner },
-                  {
-                    key: "engine",
-                    label: "Analysis",
-                    options: [
-                      ["local", "Calculated evidence and playbook"],
-                      ["sonnet", "Ask Claude Sonnet 5"],
-                    ],
-                    hint: "Ask Claude sends this question, scoped GSC evidence including page/query names, relevant notes and reviewed cases to Anthropic.",
-                  },
-                ]}
-                button="Run investigation"
-                submit={async (v) => {
-                  const { engine, ...data } = v;
-                  const out = await save("cases", {
-                    ...data,
-                    filters,
-                    ask_sonnet: engine === "sonnet",
-                  });
-                  setOpened(out.id || null);
-                }}
-              />
-            </Panel>
-          )}
-          <Panel title="Saved investigations">
-            {!cases.data?.length && <p>No saved investigations.</p>}
-            {cases.data?.map((c) => (
-              <details
-                key={c.id}
-                open={opened === c.id}
-                onToggle={(e) => {
-                  if (e.currentTarget.open) setOpened(c.id);
-                }}
-              >
-                <summary>
-                  {c.question} · {c.status}
-                </summary>
-                <p>
-                  {c.playbook} · {c.actor__username} · {stamp(c.created)} ·{" "}
-                  {c.owner || "Unassigned"}
-                </p>
-                {c.message && <p>{c.message}</p>}
-                {c.status === "ready" && <CaseAnswer a={c.answer} />}
-              </details>
-            ))}
-          </Panel>
-        </>
-      )}
-      {id === "brain" && (
-        <>
-          <Panel title="Reviewed website learnings">
-            {!reviews.data?.length && (
-              <p>No specialist verdicts have been recorded.</p>
-            )}
-            {reviews.data?.map((r) => (
-              <article className="action-card" key={r.id}>
-                <h3>{r.case__question}</h3>
-                <p>
-                  {r.verdict} · {r.actor__username} · {stamp(r.created)}
-                </p>
-                {r.cause && (
-                  <p>
-                    {r.verdict === "confirmed"
-                      ? "Confirmed cause"
-                      : "Analyst note"}{" "}
-                    · {r.cause}
-                  </p>
-                )}
-                <p>
-                  {r.action} · {r.owner || "Unassigned"} · Evaluate{" "}
-                  {r.evaluate_on}
-                </p>
-                {r.outcome && <p>{r.outcome}</p>}
-              </article>
-            ))}
-          </Panel>
-          {write && cases.data?.some((c) => c.status === "ready") && (
-            <Panel title="Review a finding">
-              <Form
-                fields={[
-                  {
-                    key: "case",
-                    label: "Investigation",
-                    options: cases.data
-                      .filter((c) => c.status === "ready")
-                      .map((c) => [String(c.id), c.question]),
-                  },
-                  {
-                    key: "verdict",
-                    label: "Verdict",
-                    options: choices("uncertain", "confirmed", "rejected"),
-                  },
-                  {
-                    key: "cause",
-                    label: "Verified cause or reviewer note",
-                    optional: true,
-                    type: "textarea",
-                  },
-                  { key: "action", label: "Action or correction" },
-                  owner,
-                  {
-                    key: "action_date",
-                    label: "Action date",
-                    type: "date",
-                    value: dayNow(),
-                  },
-                  {
-                    key: "evaluate_on",
-                    label: "Evaluate outcome on",
-                    type: "date",
-                  },
-                  { key: "outcome", label: "Observed result", optional: true },
-                ]}
-                button="Record reviewed learning"
-                submit={(v) => save("reviews", v)}
-              />
-            </Panel>
-          )}
         </>
       )}
       {id === "views" && (
@@ -1461,88 +801,7 @@ export function Workspace({
     </div>
   );
 }
-function CaseAnswer({ a }: { a: Answer }) {
-  return (
-    <div className="case-answer">
-      <p>
-        {a.source} · {a.start} – {a.end} · Confidence {a.confidence}
-      </p>
-      <p>
-        Scope ·{" "}
-        {Object.entries(a.filters)
-          .filter(([k, v]) => v && k !== "ask_sonnet")
-          .map(([k, v]) => k + " " + v)
-          .join(" · ")}
-      </p>
-      <p>
-        Comparison windows ·{" "}
-        {a.windows.map((w) => w.join(" – ")).join(" / ") || "None"}
-      </p>
-      <div className="simple-list">
-        {Object.entries(a.metrics).map(([k, v]) => (
-          <div key={k}>
-            <span>{k}</span>
-            <strong>
-              {num(v, 2)} · change {num(a.changes[k], 2)}
-            </strong>
-          </div>
-        ))}
-      </div>
-      <p>
-        <b>Possible explanation</b> · {a.hypothesis}
-      </p>
-      <p>
-        <b>Next check</b> · {a.next_check}
-      </p>
-      {a.findings?.map((f, i) => (
-        <p key={i}>
-          {f.observation} {f.next_check} · Evidence {f.fact}{" "}
-          {num(a.metrics[f.fact], 2)}
-        </p>
-      ))}
-      {Object.entries(a.groups).map(([k, rows]) => (
-        <details key={k}>
-          <summary>Affected {k === "keyword" ? "queries" : k + "s"}</summary>
-          {rows.map((r) => (
-            <p key={r.name}>
-              {r.name} · {num(r.clicks)} clicks · {num(r.impressions)}{" "}
-              impressions · {a.group_metric || "clicks"} change{" "}
-              {num(r.change, 2)}
-            </p>
-          ))}
-        </details>
-      ))}
-      {a.launches?.map((l, i) => (
-        <div key={i}>
-          <strong>{l.title}</strong>
-          {l.groups.map((g) => (
-            <p key={g.name}>
-              {g.name} · Before {num(g.before.clicks)} clicks · After{" "}
-              {num(g.after.clicks)} clicks
-            </p>
-          ))}
-        </div>
-      ))}
-      {a.annotations.map((n) => (
-        <p key={n.id}>
-          {n.day} · {n.title} · {n.note}
-        </p>
-      ))}
-      {a.reviewed_cases.map((r) => (
-        <p key={r.case}>
-          Reviewed case #{r.case} · {r.verdict} · {r.cause || r.outcome}
-        </p>
-      ))}
-      {a.missing.map((m) => (
-        <p className="muted" key={m}>
-          {m}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-function LaunchMetrics({ site, id }: { site: number; id: number }) {
+export function LaunchMetrics({ site, id }: { site: number; id: number }) {
   const [open, setOpen] = useState(false);
   type Window = {
     start: string;

@@ -1,15 +1,30 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
-import { Activity, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  Activity,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Shell, Wordmark } from "../components/Shell";
 import {
   Workspace,
-  Morning,
-  Contributions,
   AccessTools,
   workspacePages,
 } from "../components/Workspace";
+import { Today } from "../components/Today";
+import { SectionPage } from "../components/SectionPage";
+import { Keywords } from "../components/Keywords";
+import { Competitors } from "../components/Competitors";
+import { Opportunities } from "../components/Opportunities";
+import { Recommendations } from "../components/Recommendations";
+import { Alerts } from "../components/Alerts";
+import { Brain } from "../components/Brain";
+import { Ask } from "../components/Ask";
+import { CrawlIndexing, Vitals } from "../components/Health";
+import { Page } from "../components/ui";
 import PeriodInsights from "../components/PeriodInsights";
 import FilterBar from "../components/Filters";
 import { Blank, Reports } from "../components/Reports";
@@ -157,12 +172,8 @@ function Dashboard({
 }) {
   const client = useQueryClient();
   const [filters, setFilters] = useState<Filters>({});
-  const [kpis, setKpis] = useState([
-    "clicks",
-    "impressions",
-    "ctr",
-    "position",
-  ]);
+  const [kpis, setKpis] = useState(["clicks", "impressions", "ctr"]);
+  const [filtering, setFiltering] = useState(false);
   const [sharedError, setSharedError] = useState("");
   useEffect(() => {
     const key = "organiq-kpis-" + site.id + "-" + session.username;
@@ -209,6 +220,9 @@ function Dashboard({
       active = false;
     };
   }, [site.id]);
+  // Pages that load their own data instead of a stored report.
+  const own =
+    workspacePages.includes(id) || id.startsWith("section-") || id === "vitals";
   const [options, setOptions] = useState<Filters>({});
   const [optionModule, setOptionModule] = useState(id);
   const activeOptions = id === optionModule ? options : {};
@@ -247,12 +261,12 @@ function Dashboard({
           ? session.initial.generation
           : undefined),
     ],
-    enabled: status.isSuccess && !workspacePages.includes(id),
+    enabled: status.isSuccess && !own,
     queryFn: () => api<Report>(prefix + "reports/" + id + "/?" + params),
   });
   const markers = useQuery({
     queryKey: ["workspace", site.id, "markers", params.toString()],
-    enabled: id === "overview" || id === "forecast",
+    enabled: id === "forecast",
     queryFn: () =>
       api<{ id: number; day: string; title: string }[]>(
         prefix + "workspace/markers/?" + params,
@@ -267,34 +281,45 @@ function Dashboard({
     onSettled: () =>
       client.invalidateQueries({ queryKey: ["status", site.id] }),
   });
-  return (
+  const active = Object.values(filters).filter(Boolean).length;
+  const tools = (
     <>
-      <div className="page-heading">
-        <div>
-          <h1>{modules[id][0]}</h1>
-          <p>{modules[id][1]}</p>
+      <button
+        className="dq-btn small"
+        aria-expanded={filtering}
+        onClick={() => setFiltering((open) => !open)}
+      >
+        <SlidersHorizontal size={15} />
+        Filters{active ? ` · ${active}` : ""}
+      </button>
+      <button
+        className="dq-btn small"
+        disabled={running || refresh.isPending || site.role === "viewer"}
+        onClick={() => refresh.mutate()}
+      >
+        <RefreshCw size={15} className={running ? "oq-spin" : undefined} />
+        {running ? "Sync in progress" : "Refresh data"}
+      </button>
+    </>
+  );
+  const notices = (
+    <>
+      {filtering && (
+        <div className="dq-expand">
+          <FilterBar
+            sites={sites}
+            site={site}
+            setSite={select}
+            values={filters}
+            latest={status.data?.latest || {}}
+            sections={sections.data || []}
+            apply={(f) => {
+              setFilters(f);
+              setOptions({});
+            }}
+          />
         </div>
-        <button
-          className="btn btn-primary"
-          disabled={running || refresh.isPending || site.role === "viewer"}
-          onClick={() => refresh.mutate()}
-        >
-          <RefreshCw size={16} />
-          {running ? "Sync in progress" : "Refresh data"}
-        </button>
-      </div>
-      <FilterBar
-        sites={sites}
-        site={site}
-        setSite={select}
-        values={filters}
-        latest={status.data?.latest || {}}
-        sections={sections.data || []}
-        apply={(f) => {
-          setFilters(f);
-          setOptions({});
-        }}
-      />
+      )}
       {shownNotice(refresh.error?.message) && (
         <ErrorBox error={refresh.error!} />
       )}
@@ -311,58 +336,138 @@ function Dashboard({
           {sharedError}
         </p>
       )}
-      {id === "overview" && <Morning site={site.id} navigate={navigate} />}
-      {workspacePages.includes(id) ? (
-        <Workspace
-          id={id}
-          site={site}
-          session={session}
-          filters={filters}
-          apply={setFilters}
-          navigate={navigate}
-          kpis={kpis}
-          setKpis={chooseKpis}
-        />
-      ) : report.error ? (
-        <ErrorBox error={report.error} retry={() => report.refetch()} />
-      ) : report.data ? (
-        <Reports
-          id={id}
-          r={{ ...report.data, kpis, markers: markers.data }}
-          insights={
-            id === "overview" && (
-              <>
-                <Contributions site={site.id} params={params.toString()} />
-                <PeriodInsights
-                  key={report.data.insight_signature || "no-evidence"}
-                  site={site.id}
-                  signature={report.data.insight_signature}
-                  params={params.toString()}
-                  csrf={session.csrf}
-                  canGenerate={site.role !== "viewer"}
-                />
-              </>
-            )
-          }
-          options={activeOptions}
-          update={(f) => {
-            setOptionModule(id);
-            setOptions(f);
-          }}
-          navigate={navigate}
-          siteId={site.id}
-          filterParams={params.toString()}
-        />
-      ) : (
-        !status.error && <Loading />
-      )}
-      {status.data && (
-        <footer className="sync-footer">
-          Last successful sync · Search Console: {stamp(status.data.gsc)} ·
-          Share of Search: {stamp(status.data.sos)}
-        </footer>
-      )}
     </>
+  );
+  const footer = status.data && (
+    <footer className="sync-footer">
+      Last successful sync · Search Console: {stamp(status.data.gsc)} · Share
+      of Search: {stamp(status.data.sos)}
+    </footer>
+  );
+  const query = params.toString();
+  const frame = { site, tools, notices };
+  const update = (f: Filters) => {
+    setOptionModule(id);
+    setOptions(f);
+  };
+  // Screens from the design, each with its own page heading.
+  let screen: ReactNode = null;
+  if (id.startsWith("section-"))
+    screen = (
+      <SectionPage
+        id={Number(id.slice(8))}
+        params={query}
+        navigate={navigate}
+        {...frame}
+      />
+    );
+  else if (id === "initiatives")
+    screen = <Recommendations session={session} {...frame} />;
+  else if (id === "monitor")
+    screen = <Alerts session={session} navigate={navigate} {...frame} />;
+  else if (id === "brain") screen = <Brain session={session} {...frame} />;
+  else if (id === "investigations")
+    screen = (
+      <Ask
+        session={session}
+        filters={filters}
+        latest={Object.values(status.data?.latest || {}).sort().pop()}
+        navigate={navigate}
+        {...frame}
+      />
+    );
+  else if (id === "health")
+    screen = <CrawlIndexing session={session} {...frame} />;
+  else if (id === "vitals")
+    screen = <Vitals tools={tools} notices={notices} />;
+  else if (report.data && id === "keywords")
+    screen = (
+      <Keywords
+        r={report.data}
+        options={activeOptions}
+        update={update}
+        {...frame}
+      />
+    );
+  else if (report.data && id === "market")
+    screen = <Competitors r={report.data} {...frame} />;
+  else if (report.data && id === "opportunities")
+    screen = (
+      <Opportunities
+        r={report.data}
+        session={session}
+        options={activeOptions}
+        update={update}
+        navigate={navigate}
+        {...frame}
+      />
+    );
+  if (screen)
+    return (
+      <div key={id}>
+        {screen}
+        {footer}
+      </div>
+    );
+  let body;
+  if (workspacePages.includes(id))
+    body = (
+      <Workspace
+        id={id}
+        site={site}
+        session={session}
+        filters={filters}
+        apply={setFilters}
+        navigate={navigate}
+        kpis={kpis}
+        setKpis={chooseKpis}
+      />
+    );
+  else if (report.error)
+    body = <ErrorBox error={report.error} retry={() => report.refetch()} />;
+  else if (!report.data) body = !status.error && <Loading />;
+  else if (id === "overview")
+    return (
+      <div key={id}>
+        <Today
+          r={report.data}
+          site={site}
+          params={query}
+          kpis={kpis}
+          navigate={navigate}
+          tools={tools}
+          notices={notices}
+          insights={
+            <PeriodInsights
+              key={report.data.insight_signature || "no-evidence"}
+              site={site.id}
+              signature={report.data.insight_signature}
+              params={query}
+              csrf={session.csrf}
+              canGenerate={site.role !== "viewer"}
+            />
+          }
+        />
+        {footer}
+      </div>
+    );
+  else
+    body = (
+      <Reports
+        id={id}
+        r={{ ...report.data, kpis, markers: markers.data }}
+        options={activeOptions}
+        update={update}
+      />
+    );
+  const [title, sub] = modules[id] || ["", ""];
+  return (
+    <div key={id}>
+      <Page title={title} sub={sub} actions={tools} notices={notices}>
+        {body}
+      </Page>
+      {footer}
+    </div>
   );
 }
 export default function Home() {
@@ -407,7 +512,11 @@ export default function Home() {
     if (sharedSite) select(sharedSite);
     const move = () => {
       const key = location.hash.slice(1);
-      setId(Object.hasOwn(modules, key) ? key : "overview");
+      setId(
+        Object.hasOwn(modules, key) || /^section-\d+$/.test(key)
+          ? key
+          : "overview",
+      );
     };
     move();
     window.addEventListener("hashchange", move);
@@ -444,6 +553,9 @@ export default function Home() {
       onNavigate={navigate}
       username={session.data?.username || undefined}
       onLogout={() => logout.mutate()}
+      site={session.data?.username ? site : undefined}
+      sites={sites.data?.properties}
+      select={select}
     >
       {logout.error && <ErrorBox error={logout.error} />}
       {session.error ? (
@@ -463,7 +575,7 @@ export default function Home() {
       ) : sites.isSuccess ? (
         <>
           <div className="page-heading">
-            <h1>{modules[id][0]}</h1>
+            <h1>{modules[id]?.[0] || "Today"}</h1>
           </div>
           <AccessTools
             session={session.data!}

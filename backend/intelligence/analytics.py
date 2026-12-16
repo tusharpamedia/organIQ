@@ -9,7 +9,10 @@ from zoneinfo import ZoneInfo
 from django.core.cache import cache
 from django.db.models import Max, Q, Sum
 
+from . import explore
 from .models import Annotation, Fact, Market, Partition, PreparedReport, Section
+
+CACHE = "organiq:v3:"
 
 MEASURES = {"c": Sum("clicks"), "i": Sum("impressions"), "p": Sum("position_sum")}
 METHOD = (
@@ -49,6 +52,7 @@ def default_filters(prop, search_type=None):
         "effort": "",
         "category": "",
         "impact": "",
+        "play": "",
         "lift": 1.0,
         "ranks": 0,
     }
@@ -150,9 +154,12 @@ def baseline_view(prop, f, comparison, detail):
     }
 
 
+TREND_DAYS = 96  # 90 charted days plus six that seed the seven-day average
+
+
 def section_trends(prop, f, end):
-    """Daily clicks for each saved section over the 90 days ending on end."""
-    start = end - timedelta(days=89)
+    """Daily clicks for each saved section over the 96 days ending on end."""
+    start = end - timedelta(days=TREND_DAYS - 1)
     trends = []
     for section in latest_sections(prop):
         rows = (
@@ -170,7 +177,7 @@ def section_trends(prop, f, end):
                         "date": (start + timedelta(days=step)).isoformat(),
                         "clicks": by_day.get(start + timedelta(days=step)),
                     }
-                    for step in range(90)
+                    for step in range(TREND_DAYS)
                 ],
             }
         )
@@ -267,6 +274,7 @@ def market_data(prop, f):
                 "name": r.get("city") or "India",
                 "entities": entities,
                 "quality": r.get("data_quality"),
+                "total": r.get("total_search_volume"),
             }
         )
     matches = []
@@ -310,6 +318,7 @@ def market_data(prop, f):
                 {"keyword": seed, "demand": e["tagged_volume"], **measured(row)}
             )
     changes = []
+    earlier = None
     if len(records) == 2:
         old = records[1].payload
         compatible = all(
@@ -327,6 +336,11 @@ def market_data(prop, f):
             e.get("name"): e for e in old.get("pan_india", {}).get("entities", [])
         }
         new_names = {e["name"] for e in regions[0]["entities"]}
+        if compatible and new_names == set(old_entities):
+            earlier = records[1].captured
+            for e in regions[0]["entities"]:
+                e["previous_share"] = old_entities[e["name"]].get("share_pct")
+                e["previous_volume"] = old_entities[e["name"]].get("tagged_volume")
         if compatible and payload.get("data_period") and new_names == set(old_entities):
             for e in regions[0]["entities"]:
                 previous = old_entities[e["name"]]
@@ -347,6 +361,8 @@ def market_data(prop, f):
     return {
         "changes": changes,
         "captured": record.captured,
+        "previous_captured": earlier,
+        "seed": payload.get("search_seed_used"),
         "regions": regions,
         "period": payload.get("data_period"),
         "status": payload.get("status"),
@@ -367,13 +383,26 @@ def intentions(term):
     return "Unclassified"
 
 
-def ranked(current, previous, field, comparable, divisor=1):
+def ranked(current, previous, field, comparable, divisor=1, stats=None):
     now = {r[field]: r for r in current.values(field).annotate(**MEASURES)}
     before = (
         {r[field]: r for r in previous.values(field).annotate(**MEASURES)}
         if comparable
         else {}
     )
+    if stats is not None:
+        seen = sum(r["i"] for r in before.values())
+        stats.update(
+            previous_rows=len(before),
+            previous_page_one=round(
+                100
+                * sum(r["i"] for r in before.values() if r["i"] and r["p"] / r["i"] <= 10)
+                / seen,
+                2,
+            )
+            if seen
+            else None,
+        )
     peers = [[0, 0] for _ in range(4)]
     for r in now.values():
         if r["i"]:
@@ -386,6 +415,7 @@ def ranked(current, previous, field, comparable, divisor=1):
         old = measured(before[name]) if name in before else None
         if old and divisor > 1:
             old["clicks"] /= divisor
+            old["impressions"] /= divisor
         pos = m["position"]
         delta = m["clicks"] - old["clicks"] if old else None
         move = (
@@ -414,19 +444,54 @@ def ranked(current, previous, field, comparable, divisor=1):
                 "score": score,
                 "intent": intentions(name) if field == "keyword" else None,
                 "baseline": old["clicks"] if old else None,
+                "prev_impressions": old["impressions"] if old else None,
+                "prev_ctr": old["ctr"] if old else None,
+                "prev_position": old["position"] if old else None,
             }
         )
     return sorted(rows, key=lambda r: (-r["score"], -r["impressions"], r["name"]))
+
+
+PLAYS = {
+    "Improve the search snippet": "Lift CTR",
+    "Bring a near-page-one result into contention": "Page 2 to page 1",
+    "Investigate a traffic decline": "Protect",
+    "Review competing landing pages": "Consolidate",
+    "Review a market seed with limited observed visibility": "Market demand",
+}
+FACT_KEYS = (
+    "clicks",
+    "impressions",
+    "ctr",
+    "position",
+    "peer_ctr",
+    "delta",
+    "prev_position",
+    "prev_ctr",
+    "prev_impressions",
+)
 
 
 def actions(keywords, pages, links, mkt):
     result = []
 
     def add(
-        title, evidence, action, cat, effort, confidence, gain, score, term="", page=""
+        title,
+        evidence,
+        action,
+        cat,
+        effort,
+        confidence,
+        gain,
+        score,
+        term="",
+        page="",
+        row=None,
     ):
         result.append(
             {
+                "play": PLAYS[title],
+                "facts": {k: row.get(k) for k in FACT_KEYS} if row else None,
                 "title": title,
                 "evidence": evidence,
                 "action": action,
@@ -463,6 +528,7 @@ def actions(keywords, pages, links, mkt):
                     r["score"],
                     term,
                     page,
+                    r,
                 )
             elif r["position"] and 10 < r["position"] <= 20 and r["impressions"] >= 50:
                 add(
@@ -476,6 +542,7 @@ def actions(keywords, pages, links, mkt):
                     r["score"],
                     term,
                     page,
+                    r,
                 )
             if (
                 r["delta"] is not None
@@ -493,6 +560,7 @@ def actions(keywords, pages, links, mkt):
                     min(95, 40 + abs(r["delta"])),
                     term,
                     page,
+                    r,
                 )
     for term, urls in links.items():
         if len(urls) >= 2:
@@ -656,8 +724,11 @@ def build_report(prop, f, module):
     )
     if module == "market":
         return {**result, "market": mkt}
+    stats = {}
     keywords = (
-        ranked(current_detail, previous_detail, "keyword", comparable, len(prior))
+        ranked(
+            current_detail, previous_detail, "keyword", comparable, len(prior), stats
+        )
         if module != "pages"
         else []
     )
@@ -666,8 +737,18 @@ def build_report(prop, f, module):
         if module not in ("keywords", "forecast")
         else []
     )
-    if module in ("keywords", "pages"):
-        return {**result, **paged(keywords if module == "keywords" else pages, f)}
+    if module == "keywords":
+        shared = {**f, "offset": 0, "limit": 0}
+        summary = cache.get_or_set(
+            CACHE + "kw:" + report_signature(prop, shared, "keywords"),
+            lambda: explore.keyword_summary(
+                prop, f, keywords, stats, period, scoped, n == days
+            ),
+            900,
+        )
+        return {**result, **paged(keywords, f), "summary": summary}
+    if module == "pages":
+        return {**result, **paged(pages, f)}
     if module == "forecast":
         ctr = total["ctr"]
         delta = (
@@ -745,19 +826,75 @@ def build_report(prop, f, module):
     if module == "alerts":
         return {**result, **paged(alerts, f)}
     if module == "opportunities":
+        plays = {}
+        for a in selected:
+            plays[a["play"]] = plays.get(a["play"], 0) + 1
+        curve = [[0, 0] for _ in range(10)]
+        for r in keywords:
+            if r["position"] and r["position"] < 10.5 and r["impressions"]:
+                slot = curve[max(1, round(r["position"])) - 1]
+                slot[0] += r["clicks"]
+                slot[1] += r["impressions"]
+        rates = [round(100 * c / i, 2) if i >= 100 else None for c, i in curve]
+        outliers = sorted(
+            (
+                {
+                    "name": r["name"],
+                    "position": r["position"],
+                    "ctr": r["ctr"],
+                    "expected": rates[max(1, round(r["position"])) - 1],
+                    "impressions": r["impressions"],
+                }
+                for r in keywords
+                if r["position"]
+                and r["position"] < 10.5
+                and r["impressions"] >= 300
+                and rates[max(1, round(r["position"])) - 1]
+                and r["ctr"] < 0.6 * rates[max(1, round(r["position"])) - 1]
+            ),
+            key=lambda r: -r["impressions"] * (r["expected"] - r["ctr"]),
+        )[:6]
+        extra = {
+            "summary": {
+                "total": len(selected),
+                "plays": plays,
+                "sized": sum(1 for a in selected if a["impact"]),
+                "impact": sum(a["impact"] or 0 for a in selected),
+                "quick": sum(
+                    1 for a in selected if a["effort"] == "Low" and a["impact"]
+                ),
+                "quick_impact": sum(
+                    a["impact"] or 0 for a in selected if a["effort"] == "Low"
+                ),
+                "high": sum(1 for a in selected if a["priority"] == "High"),
+            },
+            "ctr_curve": rates,
+            "outliers": outliers,
+        }
         selected = [
             a
             for a in selected
-            if all(not f[k] or f[k] == a[k] for k in ("priority", "effort", "category"))
+            if all(
+                not f[k] or f[k] == a[k]
+                for k in ("priority", "effort", "category", "play")
+            )
             and (
                 not f["impact"]
                 or (a["impact"] is not None and a["impact"] >= int(f["impact"]))
             )
         ]
-        return {**result, **paged(selected, f)}
+        return {**result, **paged(selected, f), **extra}
     gaps = sum(r["gain"] or 0 for r in keywords)
+    trends = section_trends(prop, f, period[1])
+    declining = sorted(
+        (p for p in pages if (p["delta"] or 0) < 0), key=lambda r: r["delta"]
+    )[:5]
     return {
         **result,
+        "drivers": explore.section_drivers(
+            prop, f, period, prior, comparable, trends, scoped
+        ),
+        "losses": explore.explain_losses(prop, f, declining, links, prior, scoped),
         "actions": selected[:4],
         "alert_count": len(alerts),
         "action_count": len(selected),
@@ -765,19 +902,21 @@ def build_report(prop, f, module):
             baseline_view(prop, f, kind, detail)
             for kind in ("previous", "weekday")
         ],
-        "section_trends": section_trends(prop, f, period[1]),
+        "section_trends": trends,
         "trend_markers": [
             {
                 "id": row["id"],
                 "day": row["day"].isoformat(),
                 "title": row["title"],
+                "kind": row["kind"],
             }
             for row in Annotation.objects.filter(
                 prop=prop,
                 day__range=(period[1] - timedelta(days=89), period[1]),
             )
+            .exclude(kind__in=explore.HIDDEN_KINDS)
             .order_by("day")
-            .values("id", "day", "title")
+            .values("id", "day", "title", "kind")
         ],
         "estimated_clicks": gaps
         if any(r["peer_ctr"] is not None for r in keywords)
@@ -785,9 +924,7 @@ def build_report(prop, f, module):
         "top_pages": sorted(
             (p for p in pages if p["clicks"]), key=lambda r: -r["clicks"]
         )[:5],
-        "declining_pages": sorted(
-            (p for p in pages if (p["delta"] or 0) < 0), key=lambda r: r["delta"]
-        )[:5],
+        "declining_pages": declining,
     }
 
 
@@ -825,7 +962,7 @@ def cached_report(prop, f, module):
                 return saved
         return build_report(prop, f, module)
 
-    return cache.get_or_set("organiq:v2:" + signature, read, timeout=900)
+    return cache.get_or_set(CACHE + signature, read, timeout=900)
 
 
 def prepare_reports(prop):
@@ -838,4 +975,14 @@ def prepare_reports(prop):
             module=module,
             defaults={"signature": signature, "payload": payload},
         )
-        cache.set("organiq:v2:" + signature, payload, 900)
+        cache.set(CACHE + signature, payload, 900)
+    for section in latest_sections(prop):
+        scope = {**f, "section": section.pk}
+        PreparedReport.objects.update_or_create(
+            prop=prop,
+            module=f"section-{section.pk}",
+            defaults={
+                "signature": report_signature(prop, scope, "section"),
+                "payload": explore.section_view(prop, scope, section, scoped, coverage),
+            },
+        )

@@ -249,7 +249,7 @@ def sync_gsc(job, pool):
     missing = []
     latest = latest_reporting_day()
     last = job.backfill_end or latest
-    first = job.backfill_start or last - timedelta(days=55)
+    first = job.backfill_start or last - timedelta(days=95)
     recent = latest - timedelta(days=REFETCH_DAYS - 1)
     for kind in prop.search_types or ["web"]:
         # Day -> preliminary flag for what is already stored.

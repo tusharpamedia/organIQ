@@ -13,7 +13,17 @@ export type Entity = Measures & {
   intent: string | null;
   peer_ctr: number | null;
 };
+export type Facts = Measures & {
+  peer_ctr: number | null;
+  delta: number | null;
+  prev_position: number | null;
+  prev_ctr: number | null;
+  prev_impressions: number | null;
+};
 export type Action = {
+  play?: string;
+  facts?: Facts | null;
+  score?: number;
   title: string;
   evidence: string;
   action: string;
@@ -25,18 +35,76 @@ export type Action = {
   keyword?: string;
   page?: string;
 };
+export type Driver = {
+  id: number;
+  name: string;
+  clicks: number;
+  change: number | null;
+  base: number | null;
+  falls: number;
+  status: string;
+  split: { demand: number; rankings: number; ctr: number; matched: number } | null;
+};
+export type Loss = {
+  name: string;
+  section: string;
+  query: string;
+  delta: number;
+  clicks: number;
+  kind: string;
+  cause: string;
+  check: string;
+};
+export type Phrase = {
+  label: string;
+  clicks: (number | null)[];
+  impressions: (number | null)[];
+  position: (number | null)[];
+  queries: number;
+  urls_per_query: number | null;
+};
+export type KeywordSummary = {
+  queries: number;
+  previous_queries: number | null;
+  page_one: number | null;
+  previous_page_one: number | null;
+  brand_share: number | null;
+  windows: string[][];
+  site: { clicks: number | null; impressions: number | null }[];
+  phrases: Phrase[];
+  gaps: { name: string; impressions: number; position: number; clicks: number }[];
+  rising: { name: string; impressions: number; change: number; position: number }[];
+  falling: { name: string; impressions: number; change: number; position: number }[];
+  devices: ({ device: string } & Measures)[];
+};
+export type OpportunitySummary = {
+  total: number;
+  plays: Record<string, number>;
+  sized: number;
+  impact: number;
+  quick: number;
+  quick_impact: number;
+  high: number;
+};
 export type Market = {
   captured: string | null;
+  previous_captured?: string | null;
+  seed?: string | null;
+  changes?: { title: string; evidence: string; action: string }[];
   period: string | null;
   status?: string;
   category?: string;
   regions: {
     name: string;
+    total?: number | null;
     entities: {
       name: string;
       share_pct: number | null;
       tagged_volume: number | null;
       keyword_used?: string;
+      is_brand?: boolean;
+      previous_share?: number | null;
+      previous_volume?: number | null;
     }[];
   }[];
   matches: ({ keyword: string; demand: number } & Measures)[];
@@ -76,7 +144,18 @@ export type Report = {
     name: string;
     points: { date: string; clicks: number | null }[];
   }[];
-  trend_markers?: { id: number; day: string; title: string }[];
+  trend_markers?: { id: number; day: string; title: string; kind?: string }[];
+  drivers?: Driver[];
+  losses?: Loss[];
+  summary?: KeywordSummary | OpportunitySummary;
+  ctr_curve?: (number | null)[];
+  outliers?: {
+    name: string;
+    position: number;
+    ctr: number;
+    expected: number;
+    impressions: number;
+  }[];
   estimated_clicks?: number | null;
   top_pages?: Entity[];
   declining_pages?: Entity[];
@@ -102,6 +181,7 @@ export type Status = {
   gsc: string | null;
   sos: string | null;
   generation: number;
+  open_alerts?: number;
   job: { status: string; message: string; touched: string } | null;
 };
 export type Session = {
@@ -166,8 +246,12 @@ export const modules: Record<string, [string, string]> = {
     "Click, ranking, and click-through changes in the selected comparison.",
   ],
   health: [
-    "Crawl & vitals",
-    "Crawl errors and Core Web Vitals need sources that are not connected.",
+    "Crawl & indexing",
+    "Sitemaps Google has read for this property. Server logs are not connected.",
+  ],
+  vitals: [
+    "Core Web Vitals",
+    "Real-user loading and responsiveness need the Chrome UX Report, which is not connected.",
   ],
   conversions: [
     "Conversions (GA4)",

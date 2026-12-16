@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta
+from types import SimpleNamespace
+
 import requests
 from zoneinfo import ZoneInfo
 
@@ -167,29 +169,17 @@ def launch_metrics(prop, note, end):
     return {"through": last, "groups": groups}
 
 
-def evaluate_rule(prop, rule, day, f):
-    """Evaluate consecutive complete days against the mean of four prior matching weekdays."""
-    span = timedelta(days=rule.persistence - 1)
-    first = day - span
-    days = [first + timedelta(days=i) for i in range(rule.persistence)]
+def rule_evidence(daily, present, rule, day):
+    """One row per persisted day when the rule fires on `day`, otherwise None.
+
+    Each day is compared with the mean of the four previous matching weekdays.
+    """
+    days = [
+        day - timedelta(days=rule.persistence - 1 - i) for i in range(rule.persistence)
+    ]
     required = {d - timedelta(weeks=w) for d in days for w in range(5)}
-    present = set(
-        Partition.objects.filter(
-            prop=prop, search_type=f["search_type"], day__in=required
-        ).values_list("day", flat=True)
-    )
     if required - present:
         return None
-    query = scoped(
-        prop,
-        {**f, "section": rule.section_id},
-        (min(required), day),
-        bool(rule.section_id),
-    )
-    daily = {
-        row["partition__day"]: measured(row)
-        for row in query.values("partition__day").annotate(**MEASURES)
-    }
     evidence = []
     for d in days:
         current = daily.get(d)
@@ -220,6 +210,68 @@ def evaluate_rule(prop, rule, day, f):
                 "baseline_impressions": volume,
             }
         )
+    return evidence
+
+
+def rule_inputs(prop, f, section_id, start, end):
+    present = set(
+        Partition.objects.filter(
+            prop=prop, search_type=f["search_type"], day__range=(start, end)
+        ).values_list("day", flat=True)
+    )
+    query = scoped(prop, {**f, "section": section_id}, (start, end), bool(section_id))
+    daily = {
+        row["partition__day"]: measured(row)
+        for row in query.values("partition__day").annotate(**MEASURES)
+    }
+    return daily, present
+
+
+BACKTEST_DAYS = 90
+
+
+def backtest(prop, rule, f, inputs=None):
+    """Count how often a rule would have opened an alert on stored, finalized days."""
+    end = Partition.objects.filter(
+        prop=prop, search_type=f["search_type"], preliminary=False
+    ).aggregate(day=Max("day"))["day"]
+    if not end:
+        return {"checked": 0, "fired": 0, "dates": [], "start": None, "end": None}
+    start = end - timedelta(days=BACKTEST_DAYS - 1)
+    daily, present = inputs or rule_inputs(
+        prop, f, rule.section_id, start - timedelta(weeks=4, days=7), end
+    )
+    checked, dates, previous = 0, [], None
+    for step in range(BACKTEST_DAYS):
+        day = start + timedelta(days=step)
+        days = [day - timedelta(days=i) for i in range(rule.persistence)]
+        if {d - timedelta(weeks=w) for d in days for w in range(5)} - present:
+            continue
+        checked += 1
+        if rule_evidence(daily, present, rule, day) is None:
+            continue
+        # Consecutive firing days belong to one alert.
+        if previous != day - timedelta(days=1):
+            dates.append(str(day))
+        previous = day
+    return {
+        "checked": checked,
+        "fired": len(dates),
+        "dates": dates,
+        "start": start,
+        "end": end,
+    }
+
+
+def evaluate_rule(prop, rule, day, f):
+    """Evaluate consecutive complete days against the mean of four prior matching weekdays."""
+    first = day - timedelta(days=rule.persistence - 1)
+    daily, present = rule_inputs(
+        prop, f, rule.section_id, first - timedelta(weeks=4), day
+    )
+    evidence = rule_evidence(daily, present, rule, day)
+    if evidence is None:
+        return None
     with transaction.atomic():
         AlertRule.objects.select_for_update().get(pk=rule.pk)
         event = (
@@ -513,3 +565,191 @@ def investigate(case):
                     "Sonnet was unavailable. Calculated evidence and playbook checks are shown."
                 )
     return answer
+
+
+ACK_HOURS = {"high": 24, "medium": 72, "low": 168}
+
+
+def alert_rows(prop):
+    """Alerts with who first responded and how long the severity allows."""
+    rows = list(
+        AlertEvent.objects.filter(prop=prop)
+        .order_by("-last_day")
+        .values(
+            "id",
+            "rule_id",
+            "rule__name",
+            "rule__severity",
+            "rule__metric",
+            "rule__section__name",
+            "status",
+            "first_day",
+            "last_day",
+            "evidence",
+            "owner",
+            "reason",
+            "snooze_until",
+            "created",
+        )[:200]
+    )
+    first, last = {}, {}
+    for entry in (
+        AuditEntry.objects.filter(prop=prop, event="alerts.saved")
+        .order_by("pk")
+        .values("created", "details", "actor__username")
+    ):
+        first.setdefault(entry["details"].get("id"), entry)
+        last[entry["details"].get("id")] = entry
+    for row in rows:
+        entry = first.get(row["id"])
+        row["acknowledged"] = entry["created"] if entry else None
+        row["acknowledged_by"] = entry["actor__username"] if entry else None
+        row["closed"] = (
+            last[row["id"]]["created"]
+            if row["status"] in ("dismissed", "resolved") and row["id"] in last
+            else None
+        )
+        row["ack_hours"] = ACK_HOURS[row["rule__severity"]]
+    return rows
+
+
+def rule_suggestions(prop):
+    """Starter rules this property does not have yet, each with its backtest."""
+    from .analytics import default_filters, latest_sections
+
+    f = default_filters(prop, (prop.search_types or ["web"])[0])
+    taken = set(AlertRule.objects.filter(prop=prop).values_list("metric", "section_id"))
+    sections = [s for s in latest_sections(prop) if not s.parent_id][:3]
+    drafts = [
+        ("Site clicks fall 15% for 2 days", None, "clicks", 15, 1000, 2, "high"),
+        *[
+            (f"{s.name} clicks fall 20% for 2 days", s, "clicks", 20, 100, 2, "medium")
+            for s in sections
+        ],
+        ("Site CTR falls 10% for 3 days", None, "ctr", 10, 1000, 3, "medium"),
+        ("Average position slips 10% for 3 days", None, "position", 10, 1000, 3, "low"),
+    ]
+    result = []
+    for name, section, metric, relative, volume, persistence, severity in drafts:
+        if (metric, section.pk if section else None) in taken:
+            continue
+        rule = {
+            "name": name,
+            "metric": metric,
+            "absolute": 0,
+            "relative": relative,
+            "min_volume": volume,
+            "persistence": persistence,
+            "severity": severity,
+        }
+        if section:
+            rule["section"] = section.pk
+        probe = SimpleNamespace(**rule, section_id=section.pk if section else None)
+        result.append(
+            {
+                "rule": rule,
+                "section": section.name if section else "",
+                "backtest": backtest(prop, probe, f),
+            }
+        )
+    return result
+
+
+REC_KINDS = ("proposal", "release", "content", "experiment", "initiative")
+VERDICT_DAYS = 28
+VERDICT_NOISE = 5  # Percentage points of net change treated as no effect.
+MANUAL = (("worked", "worked"), ("no effect", "none"), ("hurt", "hurt"))
+
+
+def window_clicks(prop, f, section, window):
+    days = (window[1] - window[0]).days + 1
+    if coverage(prop, f, window) != days:
+        return None
+    scope = {**f, "section": section.pk} if section else f
+    return scoped(prop, scope, window, bool(section)).aggregate(c=Sum("clicks"))["c"] or 0
+
+
+def measure_note(prop, f, note, end, updates):
+    """Compare the days after a change with the same number of days before it."""
+    if note.kind == "proposal":
+        return {"state": "waiting"}
+    live_days = (end - note.day).days + 1
+    if live_days < 1:
+        return {"state": "scheduled"}
+    result = {"state": "measuring", "live_days": min(live_days, VERDICT_DAYS)}
+    span = min(live_days, VERDICT_DAYS)
+    if span >= 7:
+        after = (note.day, note.day + timedelta(days=span - 1))
+        before = (note.day - timedelta(days=span), note.day - timedelta(days=1))
+
+        def change(section):
+            old, new = (window_clicks(prop, f, section, w) for w in (before, after))
+            return round(100 * (new / old - 1), 1) if old and new is not None else None
+
+        own = change(note.section)
+        reference = change(note.control) if note.control else change(None)
+        compared = note.control or note.section
+        net = (
+            round(own - reference, 1)
+            if own is not None and reference is not None and compared
+            else own
+        )
+        result.update(
+            change=own,
+            reference=reference if compared else None,
+            reference_name=note.control.name
+            if note.control
+            else "Whole site"
+            if note.section
+            else "",
+            net=net,
+            confounded=any(
+                note.day - timedelta(days=7) <= day <= after[1] for day in updates
+            ),
+        )
+        if live_days >= VERDICT_DAYS:
+            result["state"] = (
+                "unmeasured"
+                if net is None
+                else "worked"
+                if net >= VERDICT_NOISE
+                else "hurt"
+                if net <= -VERDICT_NOISE
+                else "none"
+            )
+    said = note.outcome.strip().lower()
+    for prefix, state in MANUAL:
+        if said.startswith(prefix):
+            result.update(state=state, manual=True)
+    return result
+
+
+def recommendation_rows(prop):
+    from .analytics import default_filters
+
+    f = default_filters(prop, (prop.search_types or ["web"])[0])
+    updates = list(
+        Annotation.objects.filter(prop=prop, kind="update").values_list("day", flat=True)
+    )
+    rows = []
+    for note in (
+        Annotation.objects.filter(prop=prop, kind__in=REC_KINDS)
+        .select_related("section", "control", "actor")
+        .order_by("-day", "-pk")[:100]
+    ):
+        rows.append(
+            {
+                "id": note.pk,
+                "title": note.title,
+                "note": note.note,
+                "kind": note.kind,
+                "section": note.section.name if note.section else "",
+                "section_id": note.section_id,
+                "shared": note.created.date(),
+                "live": None if note.kind == "proposal" else note.day,
+                "by": note.actor.get_username() if note.actor else "",
+                "outcome": note.outcome,
+                **measure_note(prop, f, note, f["end"], updates),
+            }
+        )
+    return rows
