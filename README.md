@@ -1,6 +1,6 @@
 # OrganIQ
 
-OrganIQ connects finalised Google Search Console performance with the market demand reported by the planning service used in TestApi. It serves seven decision-making modules from locally managed application services and the configured Neon database.
+OrganIQ connects fresh and finalised Google Search Console performance with the market demand reported by the planning service used in TestApi. It serves seven decision-making modules from locally managed application services and the configured Neon database.
 
 ## Open the installed workspace
 
@@ -80,7 +80,7 @@ Replace the example property with the exact URL or sc-domain identifier returned
 
 ## Reporting and source behaviour
 
-- A first refresh imports 56 final daily GSC partitions, ending three days before the current Pacific date. Future jobs fill missing partitions and revisit the latest three days. Older successful days remain available for custom comparisons as history accumulates.
+- A first refresh imports 56 daily GSC partitions, ending the day before the current Pacific date. Requests use `dataState: "all"`, so the newest days are Google's fresh, preliminary data and are flagged `preliminary` until Google finalises them (about three days later). Future jobs fill missing partitions and revisit the latest five days plus any partition still flagged preliminary. Alerts and the morning brief use finalised days only. Older successful days remain available for custom comparisons as history accumulates.
 - Each daily partition contains raw provider rows, dimensioned property totals and page/query detail. The detail import defaults to the 2,000 highest-click rows per search type and day to control volume. Increase `GSC_DETAIL_ROWS_PER_DAY` up to 50,000 before a new import for greater coverage. The API requests pages of up to 25,000. The dashboard identifies capped periods. Existing historical partitions retain their original coverage.
 - Totals use country/device rows grouped at property level. Keyword, landing page and brand filters switch to reported query/page detail. Repeated page appearances, the configured detail limit and Google's anonymisation make the two grains differ. Rankings are impression-weighted, CTR uses the ratio of sums, and comparisons require full date coverage.
 - Keyword and page opportunities use position-band peers, estimated recoverable clicks, current impressions and proximity to page one. Each recommendation includes its evidence, next action, confidence and effort. A query missing from the current detail extract has unknown performance. English word cues provide a limited intent classification.

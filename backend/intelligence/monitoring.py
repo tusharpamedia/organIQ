@@ -52,12 +52,18 @@ def quality(prop, f):
         .values("detail")
         .annotate(n=Sum("clicks"))
     }
+    expected = pacific_today() - timedelta(days=1)
     return {
         "source": "Google Search Console",
         "latest": latest,
-        "expected": pacific_today() - timedelta(days=3),
-        "stale": not latest or latest < pacific_today() - timedelta(days=3),
+        "expected": expected,
+        # Google can take part of the day to publish yesterday's fresh data.
+        "stale": not latest or latest < expected - timedelta(days=1),
         "missing": missing,
+        "preliminary": sorted(
+            d.isoformat()
+            for d in selected.filter(preliminary=True).values_list("day", flat=True)
+        ),
         "capped": selected.filter(truncated=True).count(),
         "property_clicks": totals.get(False),
         "detail_clicks": totals.get(True),
@@ -245,9 +251,11 @@ def generate_daily(prop):
     from .analytics import default_filters
 
     f = default_filters(prop, (prop.search_types or ["web"])[0])
-    day = Partition.objects.filter(prop=prop, search_type=f["search_type"]).aggregate(
-        day=Max("day")
-    )["day"]
+    # Alerts and the brief use finalized days only: fresh days are still
+    # incomplete and would read as drops against the weekday baseline.
+    day = Partition.objects.filter(
+        prop=prop, search_type=f["search_type"], preliminary=False
+    ).aggregate(day=Max("day"))["day"]
     as_of = pacific_today()
     stale = not day or day < as_of - timedelta(days=3)
     if day and not stale:

@@ -163,6 +163,7 @@ type Health = {
   expected: string;
   stale: boolean;
   missing: string[];
+  preliminary?: string[];
   capped: number;
   property_clicks: number | null;
   detail_clicks: number | null;
@@ -1331,9 +1332,13 @@ export function Workspace({
               <>
                 <p>
                   Google Search Console · {filters.search_type || site.types[0]}{" "}
-                  · Pacific time · Latest complete{" "}
+                  · Pacific time · Latest stored{" "}
                   {health.data.latest || "unavailable"} · Expected through{" "}
                   {health.data.expected}
+                </p>
+                <p>
+                  Preliminary dates (Google may still revise) ·{" "}
+                  {health.data.preliminary?.join(", ") || "None in selection"}
                 </p>
                 <p>
                   {health.data.stale ? "Source is stale" : "Source is current"}{" "}

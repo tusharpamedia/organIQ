@@ -550,10 +550,12 @@ class WorkspaceView(APIView):
         data = validated(ACTIONS[resource], request.data)
         if resource == "backfill":
             if (
-                data["end"] > pacific_today() - timedelta(days=3)
+                data["end"] > pacific_today() - timedelta(days=1)
                 or not 0 <= (data["end"] - data["start"]).days < 366
             ):
-                raise ValidationError("Select up to 366 finalized source dates.")
+                raise ValidationError(
+                    "Select up to 366 source dates, ending yesterday or earlier."
+                )
             try:
                 job = queue_refresh(p, **data)
             except SourceError as exc:

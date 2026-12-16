@@ -31,7 +31,7 @@ def default_filters(prop, search_type=None):
         if last:
             cache.set(cache_key, last, 900)
     last = last or datetime.now(ZoneInfo("America/Los_Angeles")).date() - timedelta(
-        days=3
+        days=1
     )
     return {
         "start": last - timedelta(days=6),
@@ -625,7 +625,8 @@ def build_report(prop, f, module):
     parts = Partition.objects.filter(
         prop=prop, search_type=f["search_type"], day__range=period
     )
-    covered = set(parts.values_list("day", flat=True))
+    flags = dict(parts.values_list("day", "preliminary"))
+    covered = set(flags)
     daily = {
         r["partition__day"]: measured(r)
         for r in now.values("partition__day").annotate(**MEASURES)
@@ -634,8 +635,18 @@ def build_report(prop, f, module):
     for step in range(days):
         day = period[0] + timedelta(days=step)
         fallback = metrics(0, 0, 0) if day in covered else metrics(None, None, None)
-        trend.append({"date": day.isoformat(), **daily.get(day, fallback)})
-    result.update(trend=trend, truncated=parts.filter(truncated=True).exists())
+        trend.append(
+            {
+                "date": day.isoformat(),
+                **daily.get(day, fallback),
+                "preliminary": flags.get(day, False),
+            }
+        )
+    result.update(
+        trend=trend,
+        truncated=parts.filter(truncated=True).exists(),
+        preliminary_days=sorted(d.isoformat() for d, p in flags.items() if p),
+    )
     current_detail = scoped(prop, f, period, True)
     previous_detail = scoped(prop, f, prior, True)
     mkt = (

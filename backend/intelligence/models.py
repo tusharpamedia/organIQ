@@ -46,6 +46,8 @@ class Partition(models.Model):
     search_type = models.CharField(max_length=12)
     source = models.JSONField()
     truncated = models.BooleanField(default=False)
+    # Fresh Search Console data that Google may still revise. Re-read until final.
+    preliminary = models.BooleanField(default=False)
 
     class Meta:
         constraints = [

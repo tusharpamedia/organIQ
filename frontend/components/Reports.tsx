@@ -753,6 +753,17 @@ export function Reports({
           Period comparisons need complete coverage in both windows.
         </p>
       )}
+      {!!r.preliminary_days?.length && (
+        <p className="notice">
+          {r.preliminary_days.length === 1
+            ? `${r.preliminary_days[0]} is`
+            : `${r.preliminary_days.length} days (${r.preliminary_days[0]} to ${
+                r.preliminary_days[r.preliminary_days.length - 1]
+              }) are`}{" "}
+          fresh Search Console data. Google may still revise these numbers,
+          usually upward, until they are finalized about three days later.
+        </p>
+      )}
       {r.truncated && (
         <p className="notice">
           At least one daily keyword breakdown reached the configured daily row

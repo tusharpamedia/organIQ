@@ -56,9 +56,10 @@ export type Report = {
   prior_end: string;
   detail: boolean;
   truncated: boolean;
+  preliminary_days?: string[];
   metrics: Measures;
   changes: Measures;
-  trend: (Measures & { date: string })[];
+  trend: (Measures & { date: string; preliminary?: boolean })[];
   method: string;
   actions?: Action[];
   action_count?: number;

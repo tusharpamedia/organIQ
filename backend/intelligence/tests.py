@@ -134,11 +134,12 @@ class AnalyticsTests(TestCase):
         self.assertIsNone(r["trend"][0]["clicks"])
 
     @patch("intelligence.tasks.providers.gsc_token", return_value={})
-    @patch("intelligence.tasks.final_reporting_day", return_value=DAY + timedelta(days=1))
+    @patch("intelligence.tasks.pacific_today", return_value=DAY + timedelta(days=2))
     @patch("intelligence.tasks.providers.report")
     def test_missing_report_days_are_read_from_search_console(
-        self, report, _final, _token
+        self, report, today, _token
     ):
+        from .models import Partition
         from .tasks import ensure_reported_days
 
         def rows(site, headers, day, kind, grain, queries=()):
@@ -164,12 +165,73 @@ class AnalyticsTests(TestCase):
                 partition__day=gap, detail=False, clicks=4
             ).exists()
         )
+        # Yesterday is fresh data, so it is stored but flagged preliminary.
+        self.assertTrue(Partition.objects.get(day=gap).preliminary)
         calls = report.call_count
         self.assertEqual(
             ensure_reported_days(self.prop, [(gap, gap + timedelta(days=5))], "web"),
             0,
         )
         self.assertEqual(report.call_count, calls)
+        # Once Google has finalized the day, the preliminary copy is read again.
+        today.return_value = DAY + timedelta(days=5)
+        self.assertEqual(ensure_reported_days(self.prop, [(gap, gap)], "web"), 1)
+        self.assertFalse(Partition.objects.get(day=gap).preliminary)
+
+    @patch("intelligence.providers.fetch", return_value={"rows": []})
+    def test_requests_ask_google_for_fresh_data(self, fetch):
+        report("sc-domain:example.test", {}, DAY, "web", "totals")
+        self.assertEqual(fetch.call_args.kwargs["json"]["dataState"], "all")
+
+    @patch("intelligence.tasks.dispatch")
+    @patch("intelligence.tasks.providers.market_snapshot", side_effect=SourceError("x"))
+    @patch("intelligence.tasks.providers.gsc_token", return_value={})
+    @patch("intelligence.tasks.pacific_today", return_value=DAY + timedelta(days=2))
+    @patch("intelligence.tasks.providers.report")
+    def test_sync_reads_fresh_days_through_yesterday(
+        self, report, _today, _token, _market, _dispatch
+    ):
+        from .models import Partition
+
+        yesterday = DAY + timedelta(days=1)
+
+        def rows(site, headers, day, kind, grain, queries=()):
+            # Google has not published anything for yesterday yet.
+            if queries or day == yesterday:
+                return []
+            if grain == "totals":
+                return [google_row(["ind", "MOBILE"], 7, 70, 2)]
+            return []
+
+        report.side_effect = rows
+        self.job.status = "queued"
+        self.job.save()
+        sync_property(str(self.job.pk))
+        self.job.refresh_from_db()
+        # Only Share of Search failed: an empty fresh day is not a GSC gap.
+        self.assertEqual(self.job.status, "partial")
+        self.assertNotIn("completeness", self.job.message)
+        requested = {call.args[2] for call in report.call_args_list}
+        self.assertIn(yesterday, requested)
+        self.assertFalse(Partition.objects.filter(day=yesterday).exists())
+        self.assertTrue(Partition.objects.get(day=DAY).preliminary)
+        self.assertFalse(
+            Partition.objects.get(day=DAY - timedelta(days=1)).preliminary
+        )
+
+    def test_reports_flag_preliminary_days(self):
+        save_partition(
+            self.job,
+            DAY + timedelta(days=1),
+            "web",
+            {"totals": [google_row(["ind", "MOBILE"], 5, 50, 3)], "detail": []},
+            preliminary=True,
+        )
+        r = build_report(
+            self.prop, self.f | {"end": DAY + timedelta(days=1)}, "overview"
+        )
+        self.assertEqual(r["preliminary_days"], [str(DAY + timedelta(days=1))])
+        self.assertEqual([t["preliminary"] for t in r["trend"]], [False, True])
 
     def test_custom_comparison_uses_the_selected_dates(self):
         from rest_framework.exceptions import ValidationError
