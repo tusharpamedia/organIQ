@@ -36,6 +36,7 @@ from .models import (
     WorkspaceRole,
     PreparedReport,
 )
+from .crux import web_vitals
 from .ga4 import organic_applications
 from .providers import SourceError
 from .tasks import ensure_reported_days, queue_refresh
@@ -453,5 +454,18 @@ class Ga4View(APIView):
         filters = report_filters(prop, request.query_params)
         try:
             return Response(organic_applications(prop, filters["start"], filters["end"]))
+        except SourceError as exc:
+            return Response({"connected": False, "detail": str(exc)})
+
+
+class VitalsView(APIView):
+    @extend_schema(
+        responses=OpenApiTypes.OBJECT,
+        description="Core Web Vitals for real Chrome users, from the Chrome UX Report.",
+    )
+    def get(self, request, pk):
+        prop = get_object_or_404(member_properties(request.user), pk=pk)
+        try:
+            return Response(web_vitals(prop))
         except SourceError as exc:
             return Response({"connected": False, "detail": str(exc)})
