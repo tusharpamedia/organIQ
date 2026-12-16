@@ -37,6 +37,8 @@ services:
         sync: false
       - key: GSC_CREDENTIALS_DEFAULT_JSON
         sync: false
+      - key: CRUX_API_KEY
+        sync: false
       - key: SOS_BEARER_TOKEN
         sync: false
       - key: DJANGO_CSRF_TRUSTED_ORIGINS

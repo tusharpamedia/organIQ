@@ -14,6 +14,7 @@ from intelligence.api import (
     ReportView,
     SessionView,
     StatusView,
+    VitalsView,
 )
 
 from intelligence.workspace_api import WorkspaceView, OnboardView, RedeemView
@@ -35,6 +36,7 @@ urlpatterns = [
     path("api/properties/<int:pk>/refresh/", RefreshView.as_view()),
     path("api/properties/<int:pk>/reports/<str:module>/", ReportView.as_view()),
     path("api/properties/<int:pk>/ga4/", Ga4View.as_view()),
+    path("api/properties/<int:pk>/vitals/", VitalsView.as_view()),
     path("api/properties/<int:pk>/insights/<slug:signature>/", InsightView.as_view()),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),

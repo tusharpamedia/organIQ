@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { type Session, type Site } from "../lib/data";
 import { useResource, useSave, type Sitemaps } from "./hooks";
-import { Card, Chip, Empty, Lbl, NotConnected, Page, Row, Skeleton, Stat, compact, day, path, whole } from "./ui";
+import { Card, Chip, Empty, NotConnected, Page, Row, Skeleton, Stat, compact, day, path, whole } from "./ui";
 
 const cols = "minmax(0,2.4fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr) minmax(0,.7fr) minmax(0,1fr)";
 const count = (value: string | number | undefined) => Number(value || 0);
@@ -137,37 +137,3 @@ export function CrawlIndexing({
   );
 }
 
-const VITALS: [string, string, string, string][] = [
-  ["LCP", "Largest Contentful Paint", "≤ 2.5 s", "How long the main content takes to show."],
-  ["INP", "Interaction to Next Paint", "≤ 200 ms", "How quickly the page responds to a tap or click."],
-  ["CLS", "Cumulative Layout Shift", "≤ 0.1", "How much the layout jumps while loading."],
-];
-export function Vitals({ tools, notices }: { tools: ReactNode; notices?: ReactNode }) {
-  return (
-    <Page
-      title="Core Web Vitals"
-      sub="Real-user speed and stability on mobile and desktop, by section. This needs Chrome UX Report field data, which is not connected."
-      actions={tools}
-      notices={notices}
-    >
-      <section aria-label="Core Web Vitals" className="dq-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))" }}>
-        {VITALS.map(([short, name, good, what]) => (
-          <Card key={short} lift>
-            <Lbl>{short} · {name}</Lbl>
-            <div className="dq-kpi-value small">—</div>
-            <div className="dq-kpi-note">Google’s “good” threshold: {good}</div>
-            <div className="dq-kpi-note">{what}</div>
-          </Card>
-        ))}
-      </section>
-      <Card label="By section">
-        <h2 style={{ marginBottom: 12 }}>Pass rate by section</h2>
-        <NotConnected source="Chrome UX Report">
-          Once connected, each site section shows the share of page loads that
-          pass all three thresholds at the 75th percentile, on mobile and
-          desktop, with a weekly trend. No sample numbers are shown.
-        </NotConnected>
-      </Card>
-    </Page>
-  );
-}

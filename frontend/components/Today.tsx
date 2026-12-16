@@ -2,6 +2,7 @@
 import { type ReactNode } from "react";
 import { askOrganiq, type Driver, type Report, type Site } from "../lib/data";
 import { pace, useGa4 } from "./Ga4";
+import { VitalCell, measuredPage, useVitals } from "./Vitals";
 import { useResource, type Rec, type Sitemaps } from "./hooks";
 import {
   Card,
@@ -86,6 +87,7 @@ export function Today({
   insights?: ReactNode;
 }) {
   const ga4 = useGa4(site.id, params);
+  const vitals = useVitals(site.id);
   const maps = useResource<Sitemaps>(site.id, "sitemaps");
   const recs = useResource<Rec[]>(site.id, "recommendations");
   const previous = r.baselines?.find((b) => b.comparison === "previous");
@@ -446,16 +448,37 @@ export function Today({
             <span className="h">LCP</span>
             <span className="h">INP</span>
             <span className="h">CLS</span>
-            {trends.slice(0, 3).flatMap((t) => [
-              <span key={t.id}>{t.name}</span>,
-              <span key={t.id + "l"} className="dq-flat">—</span>,
-              <span key={t.id + "i"} className="dq-flat">—</span>,
-              <span key={t.id + "c"} className="dq-flat">—</span>,
+            {[
+              { id: "site", name: "Whole site", data: vitals.data?.devices?.phone },
+              ...trends.slice(0, 3).map((t) => ({
+                id: String(t.id),
+                name: t.name,
+                data: measuredPage(
+                  vitals.data?.sections?.find((s) => s.name === t.name),
+                  "phone",
+                )?.phone,
+              })),
+            ].flatMap((row) => [
+              <span key={row.id}>{row.name}</span>,
+              <VitalCell key={row.id + "l"} k="lcp" data={row.data} />,
+              <VitalCell key={row.id + "i"} k="inp" data={row.data} />,
+              <VitalCell key={row.id + "c"} k="cls" data={row.data} />,
             ])}
           </div>
           <div className="dq-note" style={{ marginTop: 10 }}>
-            Chrome UX Report is not connected, so no field data is shown.
+            {vitals.isLoading
+              ? "Loading the Chrome UX Report…"
+              : vitals.data?.connected
+                ? vitals.data.end
+                  ? `75th percentile over the 28 days to ${day(vitals.data.end, true)}. Each section shows its most-clicked page.`
+                  : vitals.data.detail
+                : vitals.error?.message ||
+                  vitals.data?.detail ||
+                  "Chrome UX Report is not connected, so no field data is shown."}
           </div>
+          <button className="dq-link" style={{ marginTop: 10 }} onClick={() => navigate("vitals")}>
+            Open Core Web Vitals →
+          </button>
         </Card>
         <Card id="conv" label="Conversions" lift>
           <Lbl>Traffic vs conversions · {n} days</Lbl>

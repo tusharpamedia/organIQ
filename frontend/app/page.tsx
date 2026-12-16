@@ -23,7 +23,8 @@ import { Recommendations } from "../components/Recommendations";
 import { Alerts } from "../components/Alerts";
 import { Brain } from "../components/Brain";
 import { Ask } from "../components/Ask";
-import { CrawlIndexing, Vitals } from "../components/Health";
+import { CrawlIndexing } from "../components/Health";
+import { Vitals } from "../components/Vitals";
 import { Page } from "../components/ui";
 import PeriodInsights from "../components/PeriodInsights";
 import FilterBar from "../components/Filters";
@@ -380,7 +381,7 @@ function Dashboard({
   else if (id === "health")
     screen = <CrawlIndexing session={session} {...frame} />;
   else if (id === "vitals")
-    screen = <Vitals tools={tools} notices={notices} />;
+    screen = <Vitals {...frame} />;
   else if (report.data && id === "keywords")
     screen = (
       <Keywords

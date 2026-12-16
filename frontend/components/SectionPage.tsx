@@ -2,6 +2,7 @@
 import { type ReactNode } from "react";
 import { type Measures, type Phrase, type Site } from "../lib/data";
 import { useGa4 } from "./Ga4";
+import { ratingLabel, useVitals, vitalClass, vitalText } from "./Vitals";
 import { useResource, type Rec, type SectionRow } from "./hooks";
 import { latestSections } from "./Shell";
 import { VERDICT, statusTone } from "./Today";
@@ -191,6 +192,7 @@ export function SectionPage({
   const all = useResource<SectionRow[]>(site.id, "sections");
   const recs = useResource<Rec[]>(site.id, "recommendations");
   const ga4 = useGa4(site.id, params);
+  const vitals = useVitals(site.id);
   const v = view.data;
   const siblings = latestSections(all.data);
   const name = v?.name || siblings.find((s) => s.id === id)?.name || "Section";
@@ -232,6 +234,10 @@ export function SectionPage({
   const analytics = ga4.data?.connected
     ? ga4.data.sections?.find((s) => s.name === v.name)
     : undefined;
+  // The first of this section's most-clicked pages that Chrome reports on.
+  const lcp = vitals.data?.sections
+    ?.find((s) => s.id === v.id)
+    ?.pages.find((p) => p.phone?.metrics.lcp)?.phone?.metrics.lcp;
   const pageOne = (shares: number[]) => shares[0] + shares[1];
   // A share of no queries is not a baseline.
   const shift =
@@ -435,7 +441,19 @@ export function SectionPage({
               value={v.health.lost_clicks == null ? "—" : whole(v.health.lost_clicks)}
             />
             <HealthRow label="Googlebot errors (server logs)" value="Not connected" cls="dq-flat" />
-            <HealthRow label="Mobile LCP (Chrome UX Report)" value="Not connected" cls="dq-flat" />
+            <HealthRow
+              label="Mobile LCP, top page (Chrome UX Report)"
+              value={
+                vitals.isLoading
+                  ? "…"
+                  : !vitals.data?.connected
+                    ? "Not connected"
+                    : lcp
+                      ? `${vitalText("lcp", lcp.p75)} · ${ratingLabel(lcp)}`
+                      : "No data"
+              }
+              cls={lcp ? vitalClass(lcp) : "dq-flat"}
+            />
           </div>
         </Card>
         <Card label="Recommendations in this section">

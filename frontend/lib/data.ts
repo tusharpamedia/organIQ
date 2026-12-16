@@ -251,7 +251,7 @@ export const modules: Record<string, [string, string]> = {
   ],
   vitals: [
     "Core Web Vitals",
-    "Real-user loading and responsiveness need the Chrome UX Report, which is not connected.",
+    "Real-user loading, responsiveness and layout stability from the Chrome UX Report.",
   ],
   conversions: [
     "Conversions (GA4)",
