@@ -4,6 +4,7 @@ from django.http import JsonResponse
 
 def liveness(request):
     """Public process check. It does not touch the database or any external service."""
+    print("Health check called", flush=True)
     return JsonResponse({"status": "healthy"})
 
 
