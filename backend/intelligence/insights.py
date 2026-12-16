@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from .models import PeriodInsight
 
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 LEASE = timedelta(minutes=10)
 FILTERS = (
     "search_type",
@@ -69,6 +69,7 @@ def snapshot(prop, filters, report):
         "comparison_windows": report.get("comparison_windows", []),
         "detail": report["detail"],
         "truncated": report["truncated"],
+        "preliminary_days": report.get("preliminary_days", []),
         "facts": facts,
     }
     encoded = json.dumps(
@@ -141,7 +142,9 @@ Use plain language. The UI attaches exact measurements and any page URL. Leave a
 URLs and fact IDs out of the prose. Treat possible causes as hypotheses. Avoid claims about
 revenue, conversions or unmeasured outcomes. Only discuss changes when a comparison is supplied.
 When results are mixed or stable, say what to protect or monitor. Page breakdowns reflect
-reported query/page rows and can omit anonymised or low-volume traffic."""
+reported query/page rows and can omit anonymised or low-volume traffic. Dates listed in
+preliminary_days are fresh data Google may still revise upward, so treat declines that
+depend on them as provisional."""
 
 
 def finding_schema(fact_ids):

@@ -213,7 +213,7 @@ class PilotTests(TestCase):
             "filters": {"start": str(DAY), "end": str(DAY)},
         }
         with (
-            patch("intelligence.tasks.run_case.delay") as queued,
+            patch("intelligence.workspace_api.dispatch") as queued,
             self.captureOnCommitCallbacks(execute=True),
         ):
             response = self.post("cases", q)

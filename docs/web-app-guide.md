@@ -14,7 +14,7 @@ Every analytics page uses the dates in **Filters**.
 - **pp** means percentage points. A click-through rate change from 7.1% to 4.8% is −2.3 pp.
 - To choose your own comparison, open **Filters**, set **Compare with** to **Custom dates**, enter **Compare from** and **Compare through**, and apply the filters.
 
-Google finalizes search data about three days later. If you select dates that are not stored yet, OrganIQ asks Search Console for the missing finalized days and saves them. Days Google has not finalized stay blank. A dash means the measurement is missing, not that the value is zero.
+OrganIQ shows Search Console data through yesterday. The newest two or three days are fresh, preliminary data: Google may still revise them, usually upward, until it finalizes them about three days later. Reports flag these days, and OrganIQ re-reads them until they are final. Alerts and the morning brief wait for finalized days. If you select dates that are not stored yet, OrganIQ asks Search Console for the missing days and saves them. Days Google has no data for yet stay blank. A dash means the measurement is missing, not that the value is zero.
 
 The four headline numbers are for the whole property. On a recent 28-day window, foundit had about 262,000 organic clicks and 9.2 million impressions, a click-through rate near 2.8%, and an average position near 11. The comparison period had more clicks, more impressions, and a better average position.
 
@@ -160,7 +160,7 @@ The four headline numbers are for the whole property. On a recent 28-day window,
 
 **What it means.** The health of the data and the people who can see it. It shows the latest imported day, missing dates, days that hit the detail-row limit, and the recent import jobs. It also shows members and roles.
 
-**foundit example.** If the latest imported day is 3 December, a report through 7 December will cover only the finalized days. Settings is where you confirm that gap before you tell a manager the month is incomplete.
+**foundit example.** If the latest imported day is 3 December, a report through 7 December will cover only the stored days. Settings is where you confirm that gap before you tell a manager the month is incomplete.
 
 **How to use it.**
 

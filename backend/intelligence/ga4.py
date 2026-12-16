@@ -38,7 +38,10 @@ def path_prefixes(section):
             path = "/" + path
         return [path if path.endswith("/") else path + "/"]
     if section.kind == "regex" and "career-advice" in section.definition:
-        return ["/career-advice/", "/amp/career-advice/"]
+        paths = ["/career-advice/", "/amp/career-advice/"]
+        if "career-services" in section.definition:
+            paths.append("/career-services")
+        return paths
     if section.kind == "cohort":
         paths = []
         for line in section.definition.splitlines():

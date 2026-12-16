@@ -113,13 +113,17 @@ def merge_seed_rows(detail, seeded, queries):
     return kept + seeded
 
 
-def save_partition(job, day, search_type, reports, truncated=None):
+def save_partition(job, day, search_type, reports, truncated=None, preliminary=False):
     with transaction.atomic():
         check_lease(job)
-        write_partition(job.prop_id, day, search_type, reports, truncated)
+        write_partition(
+            job.prop_id, day, search_type, reports, truncated, preliminary
+        )
 
 
-def write_partition(prop_id, day, search_type, reports, truncated=None):
+def write_partition(
+    prop_id, day, search_type, reports, truncated=None, preliminary=False
+):
     if truncated is None:
         truncated = len(reports["detail"]) >= providers.detail_limit()
     with transaction.atomic():
@@ -127,7 +131,11 @@ def write_partition(prop_id, day, search_type, reports, truncated=None):
             prop_id=prop_id,
             day=day,
             search_type=search_type,
-            defaults={"source": reports, "truncated": truncated},
+            defaults={
+                "source": reports,
+                "truncated": truncated,
+                "preliminary": preliminary,
+            },
         )
         Fact.objects.filter(partition=part).delete()
         for grain, rows in reports.items():
@@ -154,9 +162,27 @@ def write_partition(prop_id, day, search_type, reports, truncated=None):
         Property.objects.filter(pk=prop_id).update(generation=F("generation") + 1)
 
 
+# Recent days are read again on every sync because Google revises fresh data
+# until it is finalized, usually two to three days later.
+REFETCH_DAYS = 5
+
+
+def pacific_today():
+    return datetime.now(ZoneInfo("America/Los_Angeles")).date()
+
+
 def final_reporting_day():
     """Last Pacific date whose Search Console data Google has finalized."""
-    return datetime.now(ZoneInfo("America/Los_Angeles")).date() - timedelta(days=3)
+    return pacific_today() - timedelta(days=3)
+
+
+def latest_reporting_day():
+    """Last Pacific date for which Search Console can return fresh data."""
+    return pacific_today() - timedelta(days=1)
+
+
+def is_preliminary(day):
+    return day > final_reporting_day()
 
 
 def store_day(prop, headers, day, kind):
@@ -172,13 +198,13 @@ def store_day(prop, headers, day, kind):
     if queries:
         seeded = providers.report(prop.site, headers, day, kind, "detail", queries)
         reports["detail"] = merge_seed_rows(reports["detail"], seeded, queries)
-    write_partition(prop.pk, day, kind, reports, capped)
+    write_partition(prop.pk, day, kind, reports, capped, is_preliminary(day))
     return True
 
 
 def ensure_reported_days(prop, windows, search_type):
-    """Store finalized days the requested report does not already have."""
-    last = final_reporting_day()
+    """Store missing days, and re-read stored fresh days Google has since finalized."""
+    last = latest_reporting_day()
     needed = []
     seen = set()
     for start, end in windows:
@@ -187,11 +213,13 @@ def ensure_reported_days(prop, windows, search_type):
         end = min(end, last)
         if end < day:
             continue
-        stored = set(
-            Partition.objects.filter(
+        stored = {
+            stored_day
+            for stored_day, preliminary in Partition.objects.filter(
                 prop=prop, search_type=search_type, day__range=(day, end)
-            ).values_list("day", flat=True)
-        )
+            ).values_list("day", "preliminary")
+            if not preliminary or is_preliminary(stored_day)
+        }
         while day <= end:
             if day not in stored and day not in seen:
                 seen.add(day)
@@ -219,24 +247,35 @@ def sync_gsc(job, pool):
         else prop.credential
     )
     missing = []
-    last = datetime.now(ZoneInfo("America/Los_Angeles")).date() - timedelta(days=3)
-    last = job.backfill_end or last
-    first = job.backfill_start or last - timedelta(days=55)
+    latest = latest_reporting_day()
+    last = job.backfill_end or latest
+    first = job.backfill_start or last - timedelta(days=95)
+    recent = latest - timedelta(days=REFETCH_DAYS - 1)
     for kind in prop.search_types or ["web"]:
-        existing = set(
+        # Day -> preliminary flag for what is already stored.
+        existing = dict(
             Partition.objects.filter(
                 prop=prop, search_type=kind, day__range=[first, last]
-            ).values_list("day", flat=True)
+            ).values_list("day", "preliminary")
         )
         for offset in range((last - first).days + 1):
             day = last - timedelta(days=offset)
-            if not job.backfill_start and day in existing and offset >= 3:
+            if (
+                not job.backfill_start
+                and day in existing
+                and day < recent
+                and not existing[day]
+            ):
                 continue
             check_lease(job)
             if dataset:
                 from .bulk_export import import_day
 
-                if not import_day(job, dataset, headers, day, kind):
+                # The bulk export lands after the fresh API data, so a recent
+                # day that is not exported yet is expected, not a gap.
+                if not import_day(job, dataset, headers, day, kind) and not (
+                    is_preliminary(day)
+                ):
                     missing.append(str(day))
                 continue
             pending = {
@@ -247,7 +286,9 @@ def sync_gsc(job, pool):
             }
             reports = {grain: future.result() for grain, future in pending.items()}
             if not reports["totals"]:
-                missing.append(str(day))
+                # Google may not have any fresh rows for yesterday yet.
+                if not is_preliminary(day):
+                    missing.append(str(day))
                 continue
             capped = len(reports["detail"]) >= providers.detail_limit()
             queries = comparison_queries(prop) if kind == "web" else []
@@ -258,7 +299,7 @@ def sync_gsc(job, pool):
                 reports["detail"] = merge_seed_rows(
                     reports["detail"], seeded, queries
                 )
-            save_partition(job, day, kind, reports, capped)
+            save_partition(job, day, kind, reports, capped, is_preliminary(day))
     if missing:
         raise providers.SourceError(
             f"Source did not establish completeness for {len(missing)} partitions, starting with {missing[0]}."

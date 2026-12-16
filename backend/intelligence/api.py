@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 
 from .access import require_role
 from .analytics import (
+    CACHE,
     REPORT_MODULES,
     cached_report,
     comparison_windows,
@@ -26,6 +27,7 @@ from .analytics import (
 )
 from .insights import queue_insight, snapshot, status_of
 from .models import (
+    AlertEvent,
     PeriodInsight,
     Property,
     Refresh,
@@ -68,7 +70,7 @@ class SessionView(APIView):
             if prop and request.query_params.get("dashboard") == "overview":
                 filters = default_filters(prop, (prop.search_types or ["web"])[0])
                 signature = report_signature(prop, filters, "overview")
-                saved = cache.get("organiq:v2:" + signature)
+                saved = cache.get(CACHE + signature)
                 if saved is None:
                     saved = (
                         PreparedReport.objects.filter(
@@ -171,6 +173,7 @@ class StatusView(APIView):
                 "sos": p.last_sos,
                 "generation": p.generation,
                 "job": latest_job(p),
+                "open_alerts": AlertEvent.objects.filter(prop=p, status="open").count(),
                 "latest": dict(
                     Partition.objects.filter(prop=p)
                     .values("search_type")
@@ -231,6 +234,16 @@ class FilterFields(serializers.Serializer):
         choices=["Keyword", "Content", "Overlap", "Market"], required=False
     )
     impact = serializers.ChoiceField(choices=["1", "10", "100"], required=False)
+    play = serializers.ChoiceField(
+        choices=[
+            "Lift CTR",
+            "Page 2 to page 1",
+            "Protect",
+            "Consolidate",
+            "Market demand",
+        ],
+        required=False,
+    )
     lift = serializers.FloatField(min_value=0, max_value=20, required=False)
     ranks = serializers.IntegerField(min_value=0, max_value=20, required=False)
 

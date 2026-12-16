@@ -31,7 +31,7 @@ class Command(BaseCommand):
                         "endDate": str(end),
                         "dimensions": ["date"],
                         "type": "web",
-                        "dataState": "final",
+                        "dataState": "all",
                     },
                     timeout=40,
                 )

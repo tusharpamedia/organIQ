@@ -43,7 +43,7 @@ function percent(value: number | null | undefined) {
   return `${points > 0 ? "+" : ""}${points.toFixed(1)}%`;
 }
 
-function pace(applications: number | null | undefined, clicks: number | null) {
+export function pace(applications: number | null | undefined, clicks: number | null) {
   if (applications == null || clicks == null) return "Organic Search · Google Analytics";
   if (applications < 0 && clicks < 0 && applications > clicks)
     return "Falling slower than clicks";

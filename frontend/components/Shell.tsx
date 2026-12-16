@@ -1,98 +1,32 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import {
-  Layers,
-  Flag,
-  NotebookPen,
-  Settings,
-  Bookmark,
-  ListChecks,
   AudioLines,
-  Bell,
-  BookOpen,
-  ChartNoAxesCombined,
-  ChevronDown,
-  ChevronRight,
   CircleHelp,
-  Activity,
-  Files,
-  Globe2,
-  LayoutDashboard,
   LogOut,
   Menu,
-  Search,
   SquareMousePointer,
-  Telescope,
-  UserRound,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { askOrganiq } from "../lib/data";
+import { useRef, type ReactNode } from "react";
+import { api, askOrganiq, type Site, type Status } from "../lib/data";
 
-const sections = [
-  {
-    title: "Daily",
-    items: [{ id: "overview", label: "Today", Icon: LayoutDashboard }],
-  },
-  {
-    title: "Demand",
-    items: [
-      { id: "keywords", label: "Keywords", Icon: Search },
-      { id: "pages", label: "Pages", Icon: Files },
-      { id: "market", label: "Competitors", Icon: Globe2 },
-    ],
-  },
-  {
-    title: "Intelligence",
-    items: [
-      // Chatbot is turned off for now. Set askOrganiq to show this again.
-      ...(askOrganiq
-        ? [{ id: "investigations", label: "Ask organIQ", Icon: Search }]
-        : []),
-      { id: "brain", label: "organIQ Brain", Icon: NotebookPen },
-    ],
-  },
-  {
-    title: "Site sections",
-    items: [{ id: "sections", label: "Site sections", Icon: Layers }],
-  },
-  {
-    title: "Site health",
-    items: [
-      { id: "health", label: "Crawl & vitals", Icon: Activity },
-    ],
-  },
-  {
-    title: "Business",
-    items: [
-      { id: "conversions", label: "Conversions (GA4)", Icon: SquareMousePointer },
-    ],
-  },
-  {
-    title: "Actions",
-    items: [
-      { id: "opportunities", label: "Opportunities", Icon: Telescope },
-      { id: "initiatives", label: "Recommendations", Icon: Flag },
-      { id: "monitor", label: "Alerts", Icon: ListChecks },
-      { id: "alerts", label: "Insights", Icon: Bell },
-      {
-        id: "forecast",
-        label: "Traffic forecasting",
-        Icon: ChartNoAxesCombined,
-      },
-    ],
-  },
-  {
-    title: "Admin",
-    items: [
-      { id: "settings", label: "Settings & data health", Icon: Settings },
-      { id: "views", label: "Saved views", Icon: Bookmark },
-    ],
-  },
-];
+type Item = { id: string; label: string; badge?: number; quiet?: boolean };
+type SectionRow = { id: number; name: string; parent_id: number | null };
 
 export function Wordmark() {
   return <img className="oq-logo" src="/organiq-logo.png" alt="organIQ" />;
+}
+
+/** The newest version of each top-level saved section, in name order. */
+export function latestSections<T extends SectionRow>(rows: T[] = []) {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    if (row.parent_id || seen.has(row.name)) return false;
+    seen.add(row.name);
+    return true;
+  });
 }
 
 type ShellProps = {
@@ -100,6 +34,9 @@ type ShellProps = {
   onNavigate: (id: string) => void;
   username?: string;
   onLogout?: () => void;
+  site?: Site;
+  sites?: Site[];
+  select?: (id: number) => void;
   children: ReactNode;
 };
 
@@ -108,52 +45,101 @@ export function Shell({
   onNavigate,
   username,
   onLogout,
+  site,
+  sites = [],
+  select,
   children,
 }: ShellProps) {
   const drawer = useRef<HTMLDialogElement>(null);
   const guide = useRef<HTMLDialogElement>(null);
-  const account = useRef<HTMLDivElement>(null);
-  const accountButton = useRef<HTMLButtonElement>(null);
-  const [accountOpen, setAccountOpen] = useState(false);
-  const current = sections
-    .flatMap((section) => section.items)
-    .find((item) => item.id === active);
-
-  useEffect(() => {
-    if (!accountOpen) return;
-    function outside(e: PointerEvent) {
-      if (!account.current?.contains(e.target as Node)) setAccountOpen(false);
-    }
-    function escape(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setAccountOpen(false);
-        accountButton.current?.focus();
-      }
-    }
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [accountOpen]);
+  // Same keys as the dashboard, so these reuse its requests.
+  const saved = useQuery({
+    queryKey: ["workspace", site?.id, "sections", ""],
+    enabled: !!site,
+    queryFn: () =>
+      api<SectionRow[]>(`properties/${site!.id}/workspace/sections/`),
+  });
+  const status = useQuery({
+    queryKey: ["status", site?.id],
+    enabled: !!site,
+    queryFn: () => api<Status>(`properties/${site!.id}/status/`),
+  });
+  const groups: { title: string; items: Item[] }[] = [
+    { title: "Daily", items: [{ id: "overview", label: "Today" }] },
+    {
+      title: "Demand",
+      items: [
+        { id: "keywords", label: "Keywords" },
+        { id: "pages", label: "Pages" },
+        { id: "market", label: "Competitors" },
+      ],
+    },
+    {
+      title: "Intelligence",
+      items: [
+        // Set askOrganiq to false to hide the chatbot.
+        ...(askOrganiq ? [{ id: "investigations", label: "Ask organIQ" }] : []),
+        { id: "brain", label: "organIQ Brain" },
+      ],
+    },
+    {
+      title: "Site sections",
+      items: [
+        ...latestSections(saved.data).map((s) => ({
+          id: "section-" + s.id,
+          label: s.name,
+        })),
+        { id: "sections", label: "Manage sections", quiet: true },
+      ],
+    },
+    {
+      title: "Site health",
+      items: [
+        { id: "health", label: "Crawl & indexing" },
+        { id: "vitals", label: "Core Web Vitals" },
+      ],
+    },
+    {
+      title: "Business",
+      items: [{ id: "conversions", label: "Conversions (GA4)" }],
+    },
+    {
+      title: "Actions",
+      items: [
+        { id: "opportunities", label: "Opportunities" },
+        { id: "initiatives", label: "Recommendations" },
+        {
+          id: "monitor",
+          label: "Alerts",
+          badge: status.data?.open_alerts || undefined,
+        },
+        { id: "alerts", label: "Insights" },
+        { id: "forecast", label: "Traffic forecasting" },
+      ],
+    },
+    {
+      title: "Admin",
+      items: [
+        { id: "settings", label: "Settings & data health" },
+        { id: "views", label: "Saved views" },
+      ],
+    },
+  ];
 
   function navigate(id: string) {
     drawer.current?.close();
-    setAccountOpen(false);
     onNavigate(id);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
+  const host = (s: Site) => s.site.replace(/^(sc-domain:|https?:\/\/)(www\.)?/, "").replace(/\/$/, "");
 
   function navigation(mobile: boolean) {
     return (
       <>
         <div className="oq-sidebar-brand">
-          <button
-            onClick={() => navigate("overview")}
-            aria-label="OrganIQ overview"
-          >
-            <Wordmark />
+          <button className="oq-brand" onClick={() => navigate("overview")}>
+            <i aria-hidden="true" />
+            organIQ
           </button>
           {mobile && (
             <button
@@ -165,19 +151,42 @@ export function Shell({
             </button>
           )}
         </div>
+        {site &&
+          (sites.length > 1 ? (
+            <select
+              className="oq-property"
+              aria-label="Property"
+              value={site.id}
+              onChange={(e) => select?.(Number(e.target.value))}
+            >
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {host(s)} · {s.category}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="oq-property" title={site.site}>
+              {host(site)} · {site.category}
+            </div>
+          ))}
         <nav className="oq-nav" aria-label="Main navigation">
-          {sections.map((section) => (
-            <div key={section.title} className="oq-nav-group">
-              <h2>{section.title}</h2>
-              {section.items.map(({ id, label, Icon }) => (
+          {groups.map((group) => (
+            <div key={group.title} className="oq-nav-group">
+              <h2>{group.title}</h2>
+              {group.items.map(({ id, label, badge, quiet }) => (
                 <button
                   key={id}
                   onClick={() => navigate(id)}
                   aria-current={active === id ? "page" : undefined}
-                  className="oq-nav-item"
+                  className={"oq-nav-item" + (quiet ? " quiet" : "")}
                 >
-                  <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
                   <span>{label}</span>
+                  {badge ? (
+                    <span className="oq-badge" aria-label={`${badge} open`}>
+                      {badge}
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -185,14 +194,29 @@ export function Shell({
         </nav>
         <div className="oq-sidebar-end">
           <button
-            className="oq-nav-item"
+            className="oq-nav-item quiet"
             onClick={() => {
               drawer.current?.close();
               guide.current?.showModal();
             }}
           >
-            <BookOpen size={18} aria-hidden="true" /> Data guide
+            <span>Data guide</span>
           </button>
+          {username && (
+            <div className="oq-user">
+              <span className="oq-avatar" aria-hidden="true">
+                {username.trim().slice(0, 1).toLocaleUpperCase()}
+              </span>
+              <span className="oq-user-name" title={username}>
+                {username}
+              </span>
+              {onLogout && (
+                <button aria-label="Sign out" title="Sign out" onClick={onLogout}>
+                  <LogOut size={16} />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </>
     );
@@ -217,57 +241,16 @@ export function Shell({
       <div className="oq-workspace">
         <header className="oq-header">
           <button
-            className="oq-icon-button oq-mobile-trigger"
+            className="oq-icon-button"
             aria-label="Open navigation"
             onClick={() => drawer.current?.showModal()}
           >
             <Menu size={21} />
           </button>
-          <div className="oq-breadcrumb">
-            <span className="oq-crumb-parent">
-              <SquareMousePointer size={16} aria-hidden="true" />
-              Workspace
-            </span>
-            <ChevronRight size={14} aria-hidden="true" />
-            <span aria-current="page">{current?.label ?? "Dashboard"}</span>
-          </div>
-          {username && (
-            <div className="oq-account" ref={account}>
-              <button
-                ref={accountButton}
-                type="button"
-                className="oq-user"
-                aria-expanded={accountOpen}
-                aria-controls="oq-account-panel"
-                onClick={() => setAccountOpen((value) => !value)}
-              >
-                <span className="oq-avatar" aria-hidden="true">
-                  {username.trim().slice(0, 1).toLocaleUpperCase() || (
-                    <UserRound size={16} />
-                  )}
-                </span>
-                <span className="oq-user-name">{username}</span>
-                <ChevronDown size={15} aria-hidden="true" />
-              </button>
-              {accountOpen && (
-                <div id="oq-account-panel" className="oq-account-panel">
-                  <small>Signed in as</small>
-                  <strong>{username}</strong>
-                  {onLogout && (
-                    <button
-                      onClick={() => {
-                        setAccountOpen(false);
-                        onLogout();
-                      }}
-                    >
-                      <LogOut size={15} />
-                      Sign out
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+          <span className="oq-brand">
+            <i aria-hidden="true" />
+            organIQ
+          </span>
         </header>
         <main id="dashboard-content" className="oq-content" tabIndex={-1}>
           {children}
@@ -313,6 +296,13 @@ export function Shell({
             <dd>
               The average position of the highest result for each impression. A
               smaller number means the result appeared closer to the top.
+            </dd>
+            <dt>Why a change happened</dt>
+            <dd>
+              For queries reported in both periods, the click change is split
+              into search demand (impressions at the same rank), rankings (the
+              average position moved a full place) and click-through rate at
+              the same rank. Queries reported in only one period are left out.
             </dd>
           </dl>
           <h3>

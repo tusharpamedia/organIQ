@@ -4,12 +4,14 @@ import hashlib
 import re
 import secrets
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.cache import cache
-from .analytics import report_signature
+from . import explore
+from .analytics import coverage, report_signature, scoped
 from django.contrib.auth import get_user_model
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.db import transaction
@@ -38,6 +40,7 @@ from .models import (
     DailyBrief,
     Investigation,
     Invitation,
+    PreparedReport,
     Property,
     SavedView,
     Section,
@@ -45,8 +48,13 @@ from .models import (
 )
 from .monitoring import (
     PLAYBOOKS,
+    REC_KINDS,
+    alert_rows,
     annotation_rows,
     audit,
+    backtest,
+    recommendation_rows,
+    rule_suggestions,
     generate_daily,
     launch_metrics,
     pacific_today,
@@ -54,7 +62,7 @@ from .monitoring import (
     section_totals,
 )
 from .providers import GSC_BASE, SourceError, gsc_token, sites, fetch
-from .tasks import queue_refresh, run_case
+from .tasks import dispatch, queue_refresh, run_case
 
 
 class SectionFields(s.Serializer):
@@ -94,7 +102,18 @@ class AnnotationFields(s.Serializer):
     day = s.DateField()
     title = s.CharField(max_length=180)
     kind = s.ChoiceField(
-        choices=["release", "sitemap", "content", "experiment", "initiative", "note"]
+        choices=[
+            "release",
+            "sitemap",
+            "content",
+            "experiment",
+            "initiative",
+            "note",
+            "proposal",
+            "update",
+            "rule",
+            "learning",
+        ]
     )
     note = s.CharField(max_length=4000, required=False, allow_blank=True)
     section = s.IntegerField(min_value=1, required=False)
@@ -104,6 +123,12 @@ class AnnotationFields(s.Serializer):
 class OutcomeFields(s.Serializer):
     id = s.IntegerField(min_value=1)
     outcome = s.CharField(max_length=4000)
+
+
+class LiveFields(s.Serializer):
+    id = s.IntegerField(min_value=1)
+    day = s.DateField()
+    kind = s.ChoiceField(choices=["release", "content", "experiment"])
 
 
 class RuleFields(s.Serializer):
@@ -308,9 +333,66 @@ class WorkspaceView(APIView):
         p = get_object_or_404(member_properties(request.user), pk=pk)
         f = (
             report_filters(p, request.query_params)
-            if resource in ("quality", "comparisons", "markers")
+            if resource in ("quality", "comparisons", "markers", "section")
             else None
         )
+        if resource == "section":
+            if not f.get("section"):
+                raise ValidationError("Choose a section.")
+            section = Section.objects.get(prop=p, pk=f["section"])
+            signature = report_signature(p, f, "section")
+
+            def load():
+                saved = (
+                    PreparedReport.objects.filter(prop=p, signature=signature)
+                    .values_list("payload", flat=True)
+                    .first()
+                )
+                if saved is not None:
+                    return saved
+                return explore.section_view(p, f, section, scoped, coverage)
+
+            return Response(cache.get_or_set("organiq:section:" + signature, load, 900))
+        if resource == "recommendations":
+            return Response(recommendation_rows(p))
+        if resource == "suggestions":
+            key = "organiq:suggestions:%s:%s:%s" % (
+                p.pk,
+                p.generation,
+                AlertRule.objects.filter(prop=p).count(),
+            )
+            return Response(cache.get_or_set(key, lambda: rule_suggestions(p), 900))
+        if resource == "sitemaps":
+            key = f"organiq:sitemaps:{p.pk}"
+            rows = cache.get(key)
+            if rows is None:
+                try:
+                    result = fetch(
+                        "GET",
+                        GSC_BASE + "/sites/" + quote(p.site, safe="") + "/sitemaps",
+                        headers=gsc_token(p.credential),
+                        timeout=30,
+                    )
+                except SourceError as exc:
+                    return Response({"connected": False, "detail": str(exc)})
+                rows = [
+                    {
+                        k: row.get(k)
+                        for k in (
+                            "path",
+                            "lastSubmitted",
+                            "lastDownloaded",
+                            "isPending",
+                            "isSitemapsIndex",
+                            "warnings",
+                            "errors",
+                            "contents",
+                        )
+                    }
+                    for row in result.get("sitemap", [])
+                ]
+                cache.set(key, rows, 3600)
+            return Response({"connected": True, "sitemaps": rows})
         if resource == "launch":
             note = get_object_or_404(
                 Annotation.objects.select_related("section", "control"),
@@ -354,8 +436,11 @@ class WorkspaceView(APIView):
                         "note",
                         "kind",
                         "section_id",
+                        "section__name",
                         "control_id",
                         "outcome",
+                        "actor__username",
+                        "created",
                     )
                 )
             )
@@ -373,28 +458,12 @@ class WorkspaceView(APIView):
                         "persistence",
                         "severity",
                         "enabled",
+                        "section__name",
                     )
                 )
             )
         if resource == "alerts":
-            return Response(
-                list(
-                    AlertEvent.objects.filter(prop=p)
-                    .order_by("-last_day")
-                    .values(
-                        "id",
-                        "rule__name",
-                        "rule__severity",
-                        "status",
-                        "first_day",
-                        "last_day",
-                        "evidence",
-                        "owner",
-                        "reason",
-                        "snooze_until",
-                    )[:200]
-                )
-            )
+            return Response(alert_rows(p))
         if resource == "brief":
             brief = DailyBrief.objects.filter(prop=p).order_by("-day").first()
             return Response(
@@ -545,15 +614,38 @@ class WorkspaceView(APIView):
                 item.save(update_fields=["enabled"])
                 audit(p, user, "rule.enabled", rule=item.pk, enabled=enabled)
             return Response({"id": item.pk})
+        if resource == "backtest":
+            data = validated(RuleFields, request.data)
+            scope_section(p, data)
+            section = data.pop("section", None)
+            from .analytics import default_filters
+
+            return Response(
+                backtest(
+                    p,
+                    SimpleNamespace(**data, section_id=section.pk if section else None),
+                    default_filters(p, (p.search_types or ["web"])[0]),
+                )
+            )
+        if resource == "live":
+            data = validated(LiveFields, request.data)
+            item = get_object_or_404(Annotation, prop=p, pk=data["id"], kind="proposal")
+            item.day, item.kind = data["day"], data["kind"]
+            with transaction.atomic():
+                item.save(update_fields=["day", "kind"])
+                audit(p, user, "recommendation.live", id=item.pk, day=data["day"])
+            return Response({"id": item.pk})
         if resource not in ACTIONS:
             return Response(status=404)
         data = validated(ACTIONS[resource], request.data)
         if resource == "backfill":
             if (
-                data["end"] > pacific_today() - timedelta(days=3)
+                data["end"] > pacific_today() - timedelta(days=1)
                 or not 0 <= (data["end"] - data["start"]).days < 366
             ):
-                raise ValidationError("Select up to 366 finalized source dates.")
+                raise ValidationError(
+                    "Select up to 366 source dates, ending yesterday or earlier."
+                )
             try:
                 job = queue_refresh(p, **data)
             except SourceError as exc:
@@ -580,7 +672,7 @@ class WorkspaceView(APIView):
                 return Response({"id": make_note(p, user, data).pk}, status=201)
             elif resource == "outcomes":
                 item = get_object_or_404(
-                    Annotation, prop=p, pk=data["id"], kind="initiative"
+                    Annotation, prop=p, pk=data["id"], kind__in=REC_KINDS
                 )
                 item.outcome = data["outcome"]
                 item.save(update_fields=["outcome"])
@@ -633,7 +725,8 @@ class WorkspaceView(APIView):
 
                 def enqueue():
                     try:
-                        run_case.delay(item.pk)
+                        # Runs in this process when no queue is configured.
+                        dispatch(run_case, item.pk)
                     except Exception:
                         Investigation.objects.filter(
                             pk=item.pk, status="queued"

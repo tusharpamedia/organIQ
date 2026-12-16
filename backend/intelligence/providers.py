@@ -168,7 +168,8 @@ def report(site, headers, day, search_type, grain, queries=()):
             "dimensions": DIMENSIONS[grain],
             "type": search_type,
             "aggregationType": "byPage" if grain == "detail" else "byProperty",
-            "dataState": "final",
+            # "all" includes fresh (preliminary) data, not only finalized days.
+            "dataState": "all",
             "startRow": start,
             "rowLimit": page_size,
         }
