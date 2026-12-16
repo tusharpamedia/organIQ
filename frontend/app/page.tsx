@@ -371,6 +371,7 @@ function Dashboard({
       <Ask
         session={session}
         filters={filters}
+        params={query}
         latest={Object.values(status.data?.latest || {}).sort().pop()}
         navigate={navigate}
         {...frame}

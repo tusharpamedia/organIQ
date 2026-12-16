@@ -77,7 +77,7 @@ export function Shell({
     {
       title: "Intelligence",
       items: [
-        // Chatbot is turned off for now. Set askOrganiq to show this again.
+        // Set askOrganiq to false to hide the chatbot.
         ...(askOrganiq ? [{ id: "investigations", label: "Ask organIQ" }] : []),
         { id: "brain", label: "organIQ Brain" },
       ],

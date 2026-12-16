@@ -33,7 +33,8 @@ const cols =
   "minmax(0,2.4fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,2.2fr)";
 
 const net = (r: Rec) =>
-  r.net == null ? "" : r.reference_name ? `${signed(r.net, 1)} pts vs ${r.reference_name}` : `${signed(r.net, 1)}%`;
+  // The reference has its own column, so the chip carries only the difference.
+  r.net == null ? "" : `${signed(r.net, 1)}${r.reference_name ? " pts" : "%"}`;
 export function recVerdict(r: Rec): [Tone, string] {
   const due = r.live ? day(addDays(r.live, VERDICT_DAYS)) : "";
   if (r.manual)

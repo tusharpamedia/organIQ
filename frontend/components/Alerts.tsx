@@ -23,6 +23,7 @@ import {
   Skeleton,
   Stat,
   day,
+  daysBetween,
   share,
   whole,
   type Tone,
@@ -79,7 +80,10 @@ function reading(a: AlertRow) {
     a.rule__metric === "position"
       ? change > 0 ? "worse than" : "better than"
       : change < 0 ? "below" : "above";
-  return `${a.rule__name}: ${METRIC[a.rule__metric].toLowerCase()} ${Math.abs(change).toFixed(0)}% ${word} the 4-week weekday average${a.evidence.length > 1 ? `, ${a.evidence.length} days running` : ""}`;
+  // Every day from the first to the last breached the rule.
+  const run = daysBetween(a.first_day, a.last_day) + 1;
+  const metric = a.rule__metric === "ctr" ? "CTR" : METRIC[a.rule__metric].toLowerCase();
+  return `${a.rule__section__name || "Whole site"}: ${metric} ${Math.abs(change).toFixed(0)}% ${word} the 4-week weekday average${run > 1 ? `, ${run} days running` : ""}`;
 }
 const describe = (d: Draft, where: string) =>
   `${METRIC[d.metric]} on ${where || "the whole site"} ${d.metric === "position" ? "slips" : "falls"} ${d.relative}% against the 4-week weekday average for ${d.persistence} day${d.persistence === 1 ? "" : "s"} in a row.`;
@@ -305,6 +309,9 @@ export function Alerts({
   const typical = median(recent.map((a) => hours(a.created, a.acknowledged!)));
   const tops = latestSections(sections.data);
   const offered = (suggestions.data || []).filter((s) => !hidden.includes(s.rule.name));
+  // Past its deadline first, then waiting for a first response, then being worked on.
+  const rank = (a: AlertRow) => (a.status === "snoozed" ? 3 : a.acknowledged ? 2 : late(a) ? 0 : 1);
+  const queue = [...open].sort((a, b) => rank(a) - rank(b) || b.created.localeCompare(a.created));
   const state = (a: AlertRow): [Tone, string] => {
     if (a.status === "snoozed") return ["grey", `Snoozed until ${day(a.snooze_until)}`];
     if (a.acknowledged) return ["blue", `${a.owner ? `Assigned to ${a.owner}` : `Acknowledged by ${a.acknowledged_by}`} · investigating`];
@@ -373,7 +380,7 @@ export function Alerts({
             </Empty>
           )}
           {tab === "open" &&
-            open.map((a, i) => {
+            queue.map((a, i) => {
               const [tone, text] = state(a);
               const boxed = acking === a.id || late(a) && !a.acknowledged;
               return (
@@ -400,7 +407,7 @@ export function Alerts({
                   </div>
                   <div style={{ fontWeight: 600, fontSize: 15 }}>{reading(a)}</div>
                   <div className="dq-note">
-                    Fired {day(a.first_day)} · {a.rule__section__name || "Whole site"} · last seen {day(a.last_day)}
+                    Fired {day(a.first_day)} · last seen {day(a.last_day)} · rule “{a.rule__name}”
                     {a.acknowledged ? ` · acknowledged ${day(a.acknowledged)}` : now ? ` · not acknowledged for ${lasted(hours(a.created, now))}` : ""}
                   </div>
                   {a.reason && <div style={{ fontSize: 14, marginTop: 2 }}><b>Latest note:</b> {a.reason}</div>}

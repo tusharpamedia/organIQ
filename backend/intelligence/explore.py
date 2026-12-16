@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from django.db.models import Case, IntegerField, Sum, Value, When
 
-from .models import Annotation, Section
+from .models import Annotation, Partition, Section
 
 MEASURES = {"c": Sum("clicks"), "i": Sum("impressions"), "p": Sum("position_sum")}
 STOPWORDS = frozenset(
@@ -433,6 +433,7 @@ def bucket_shares(rows):
 
 
 SECTION_BLOCKS = 5
+HISTORY_BLOCKS = 13  # About 90 days of weekly totals.
 
 
 def section_view(prop, f, section, scoped, coverage):
@@ -510,6 +511,21 @@ def section_view(prop, f, section, scoped, coverage):
         for index in range(SECTION_BLOCKS)
     ]
     live = [page for page, cells in pages.items() if 0 in cells]
+    long = blocks(period[1], days, HISTORY_BLOCKS)
+    stored = set(
+        Partition.objects.filter(
+            prop=prop,
+            search_type=f["search_type"],
+            day__range=(long[-1][0], period[1]),
+        ).values_list("day", flat=True)
+    )
+    past = {
+        row["block"]: row["c"]
+        for row in scoped(prop, scope, (long[-1][0], period[1]), True)
+        .annotate(block=block_index(long))
+        .values("block")
+        .annotate(c=Sum("clicks"))
+    }
     return {
         "id": section.pk,
         "name": section.name,
@@ -524,6 +540,17 @@ def section_view(prop, f, section, scoped, coverage):
         "metrics": measures(0),
         "previous": measures(1),
         "weekly": weekly,
+        # Longer look back, newest first. A window with a missing day has no total.
+        "history": [
+            {
+                "start": str(window[0]),
+                "end": str(window[1]),
+                "clicks": past.get(index, 0)
+                if all(window[0] + timedelta(days=n) in stored for n in range(days))
+                else None,
+            }
+            for index, window in enumerate(long)
+        ],
         "falls": streak(weekly),
         "pages": len(live),
         "buckets": {

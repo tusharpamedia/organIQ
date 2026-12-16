@@ -24,7 +24,7 @@ import {
   whole,
 } from "./ui";
 
-type View = {
+export type SectionView = {
   id: number;
   name: string;
   kind: string;
@@ -36,6 +36,8 @@ type View = {
   metrics: Measures | null;
   previous: Measures | null;
   weekly: (number | null)[];
+  /** Weekly clicks for about 90 days, newest first. */
+  history?: { start: string; end: string; clicks: number | null }[];
   falls: number;
   pages: number;
   buckets: {
@@ -53,6 +55,15 @@ type View = {
   };
   notes: { id: number; title: string; day: string; kind: string; outcome: string }[];
 };
+type View = SectionView;
+/** A saved URL rule as the folders it covers, when it is a list of plain folders. */
+export function ruleText(v: Pick<SectionView, "kind" | "definition">) {
+  const strip = (text: string) =>
+    text.replace(/^\^/, "").replace(/\\\./g, ".").replace(/^https?:\/\/[^/]+/, "");
+  if (v.kind !== "regex") return strip(v.definition);
+  const parts = v.definition.split("|").map(strip);
+  return parts.every((part) => /^\/[\w\-./]*$/.test(part)) ? parts.join(", ") : strip(v.definition);
+}
 const BUCKETS: [string, string, string][] = [
   ["Top 3", "#1E3A8A", "#fff"],
   ["4–10", "#2563EB", "#fff"],
@@ -105,6 +116,47 @@ function Buckets({ label, shares, strong }: { label: string; shares: number[]; s
         ))}
       </span>
     </div>
+  );
+}
+/** Shown only when a section now earns a fraction of what it did in the stored weeks. */
+function Collapse({ v }: { v: View }) {
+  const weeks = v.history || [];
+  const now = weeks[0]?.clicks;
+  const known = weeks.filter((w) => w.clicks != null);
+  const peak = known.reduce((best, w) => (w.clicks! > best.clicks! ? w : best), known[0]);
+  if (now == null || !peak || peak.clicks! < 50 || now >= 0.2 * peak.clicks!) return null;
+  const healthy = weeks.findIndex((w) => w.clicks != null && w.clicks >= 0.5 * peak.clicks!);
+  const fell = healthy > 0 ? weeks[healthy - 1] : null;
+  const oldest = [...weeks].reverse();
+  return (
+    <Card label="Clicks stopped" style={{ borderColor: "#FCD34D", background: "#FFFBEB" }}>
+      <div className="dq-between" style={{ alignItems: "flex-start", gap: 24 }}>
+        <div style={{ flex: "1 1 420px", minWidth: 0 }}>
+          <h2>Most of this section’s clicks stopped{fell ? ` in the week of ${span(fell.start, fell.end)}` : ""}</h2>
+          <p className="dq-lede" style={{ margin: "6px 0 0" }}>
+            It earned <b>{whole(peak.clicks)}</b> clicks in {span(peak.start, peak.end)} and{" "}
+            <b>{whole(now)}</b> in the last {v.days} days. Check a few of these URLs in Search
+            Console’s URL Inspection to see whether Google still indexes them, then save what you
+            find in organIQ Brain.
+          </p>
+        </div>
+        <div style={{ flex: "0 1 300px", minWidth: 200 }}>
+          <Lbl>Clicks a week, last {weeks.length} weeks</Lbl>
+          <div className="dq-cols" style={{ height: 56, marginTop: 8 }}>
+            {oldest.map((w) => (
+              <div
+                key={w.start}
+                title={`${span(w.start, w.end)}: ${w.clicks == null ? "not all days stored" : whole(w.clicks) + " clicks"}`}
+                style={{
+                  height: Math.max(2, (54 * (w.clicks || 0)) / peak.clicks!),
+                  background: w.clicks == null ? "#E5E7EB" : "#B45309",
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </Card>
   );
 }
 function HealthRow({ label, value, cls = "" }: { label: string; value: ReactNode; cls?: string }) {
@@ -181,9 +233,11 @@ export function SectionPage({
     ? ga4.data.sections?.find((s) => s.name === v.name)
     : undefined;
   const pageOne = (shares: number[]) => shares[0] + shares[1];
-  const shift = v.buckets.before
-    ? pageOne(v.buckets.now.shares) - pageOne(v.buckets.before.shares)
-    : null;
+  // A share of no queries is not a baseline.
+  const shift =
+    v.buckets.before?.queries && v.buckets.now.queries
+      ? pageOne(v.buckets.now.shares) - pageOne(v.buckets.before.shares)
+      : null;
   const mine = (recs.data || []).filter((x) => x.section === v.name);
   const cols =
     "minmax(0,1.6fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.3fr)";
@@ -195,7 +249,7 @@ export function SectionPage({
       sub={
         <>
           {v.kind === "prefix" ? "URLs under " : v.kind === "regex" ? "URLs matching " : ""}
-          <span className="dq-url">{v.definition.replace(/^https?:\/\/[^/]+/, "")}</span> ·{" "}
+          <span className="dq-url">{ruleText(v)}</span> ·{" "}
           {whole(v.pages)} pages with impressions · last {n} days,{" "}
           {span(v.start, v.end)}
         </>
@@ -275,11 +329,15 @@ export function SectionPage({
         />
       </section>
 
+      <Collapse v={v} />
+
       <Card label="Ranking buckets">
         <h2>
           Are rankings going down?{" "}
           {shift == null
-            ? "No comparison stored for four weeks ago"
+            ? v.buckets.before
+              ? "Too few queries to compare with four weeks ago"
+              : "No comparison stored for four weeks ago"
             : shift <= -2
               ? "Yes: queries are sliding off page 1"
               : shift >= 2
@@ -289,7 +347,7 @@ export function SectionPage({
         <p className="dq-lede" style={{ marginBottom: 14 }}>
           {v.buckets.brand_excluded ? "Non-brand queries" : "Queries"} with
           impressions, by average position, this {n === 7 ? "week" : "period"} vs 4
-          weeks ago ({whole(v.buckets.now.queries)} queries now
+          weeks ago ({whole(v.buckets.now.queries)} {v.buckets.now.queries === 1 ? "query" : "queries"} now
           {v.buckets.before ? `, ${whole(v.buckets.before.queries)} then` : ""}).
         </p>
         {v.buckets.now.queries ? (

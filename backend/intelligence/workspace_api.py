@@ -62,7 +62,7 @@ from .monitoring import (
     section_totals,
 )
 from .providers import GSC_BASE, SourceError, gsc_token, sites, fetch
-from .tasks import queue_refresh, run_case
+from .tasks import dispatch, queue_refresh, run_case
 
 
 class SectionFields(s.Serializer):
@@ -725,7 +725,8 @@ class WorkspaceView(APIView):
 
                 def enqueue():
                     try:
-                        run_case.delay(item.pk)
+                        # Runs in this process when no queue is configured.
+                        dispatch(run_case, item.pk)
                     except Exception:
                         Investigation.objects.filter(
                             pk=item.pk, status="queued"

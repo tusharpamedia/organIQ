@@ -192,8 +192,8 @@ export type Session = {
   csrf: string;
 };
 export type Filters = Record<string, string>;
-/** Ask organIQ stays in the code and is hidden until the chatbot is turned back on. */
-export const askOrganiq = false;
+/** Shows Ask organIQ in the sidebar and its shortcuts on other screens. */
+export const askOrganiq = true;
 export const modules: Record<string, [string, string]> = {
   sections: [
     "Site sections",
