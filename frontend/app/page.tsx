@@ -14,6 +14,7 @@ import {
   AccessTools,
   workspacePages,
 } from "../components/Workspace";
+import { ReviewQueue } from "../components/ReviewQueue";
 import { Today } from "../components/Today";
 import { SectionPage } from "../components/SectionPage";
 import { Keywords } from "../components/Keywords";
@@ -127,7 +128,7 @@ function Access({
           <h2>Sign in to OrganIQ</h2>
           <p>Use your workspace account to open your dashboard.</p>
           <label>
-            Username
+            Email or username
             <input name="username" autoComplete="username" required autoFocus />
           </label>
           <label>
@@ -223,7 +224,10 @@ function Dashboard({
   }, [site.id]);
   // Pages that load their own data instead of a stored report.
   const own =
-    workspacePages.includes(id) || id.startsWith("section-") || id === "vitals";
+    workspacePages.includes(id) ||
+    id.startsWith("section-") ||
+    id === "vitals" ||
+    id === "review";
   const [options, setOptions] = useState<Filters>({});
   const [optionModule, setOptionModule] = useState(id);
   const activeOptions = id === optionModule ? options : {};
@@ -293,14 +297,16 @@ function Dashboard({
         <SlidersHorizontal size={15} />
         Filters{active ? ` · ${active}` : ""}
       </button>
-      <button
-        className="dq-btn small"
-        disabled={running || refresh.isPending || site.role === "viewer"}
-        onClick={() => refresh.mutate()}
-      >
-        <RefreshCw size={15} className={running ? "oq-spin" : undefined} />
-        {running ? "Sync in progress" : "Refresh data"}
-      </button>
+      {site.role !== "viewer" && (
+        <button
+          className="dq-btn small"
+          disabled={running || refresh.isPending}
+          onClick={() => refresh.mutate()}
+        >
+          <RefreshCw size={15} className={running ? "oq-spin" : undefined} />
+          {running ? "Sync in progress" : "Refresh data"}
+        </button>
+      )}
     </>
   );
   const notices = (
@@ -367,6 +373,8 @@ function Dashboard({
   else if (id === "monitor")
     screen = <Alerts session={session} navigate={navigate} {...frame} />;
   else if (id === "brain") screen = <Brain session={session} {...frame} />;
+  else if (id === "review")
+    screen = <ReviewQueue session={session} {...frame} />;
   else if (id === "investigations")
     screen = (
       <Ask
@@ -434,11 +442,12 @@ function Dashboard({
         <Today
           r={report.data}
           site={site}
+          session={session}
           params={query}
-          kpis={kpis}
           navigate={navigate}
           tools={tools}
           notices={notices}
+          synced={status.data?.gsc}
           insights={
             <PeriodInsights
               key={report.data.insight_signature || "no-evidence"}
@@ -472,6 +481,8 @@ function Dashboard({
     </div>
   );
 }
+const clientPages =
+  /^(overview|keywords|market|health|vitals|conversions|initiatives|section-\d+)$/;
 export default function Home() {
   const client = useQueryClient();
   const session = useQuery({
@@ -506,7 +517,7 @@ export default function Home() {
     enabled: !!session.data?.username,
   });
   const [selected, select] = useState<number | null>(null);
-  const [id, setId] = useState("overview");
+  const [route, setId] = useState("overview");
   useEffect(() => {
     const sharedSite = Number(
       new URLSearchParams(location.search).get("property"),
@@ -542,6 +553,9 @@ export default function Home() {
   const site =
     sites.data?.properties.find((s) => s.id === selected) ||
     sites.data?.properties[0];
+  // A client login only opens the client's screens, whatever the address says.
+  const id =
+    site?.role === "viewer" && !clientPages.test(route) ? "overview" : route;
   if (session.data && !session.data.username)
     return (
       <Access

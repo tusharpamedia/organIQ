@@ -11,8 +11,16 @@ import {
 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { api, askOrganiq, type Site, type Status } from "../lib/data";
+import { type TeamReview } from "./hooks";
 
-type Item = { id: string; label: string; badge?: number; quiet?: boolean };
+type Item = {
+  id: string;
+  label: string;
+  badge?: number;
+  /** An amber count of work waiting, rather than a red count of problems. */
+  calm?: boolean;
+  quiet?: boolean;
+};
 type SectionRow = { id: number; name: string; parent_id: number | null };
 
 export function Wordmark() {
@@ -64,7 +72,47 @@ export function Shell({
     enabled: !!site,
     queryFn: () => api<Status>(`properties/${site!.id}/status/`),
   });
-  const groups: { title: string; items: Item[] }[] = [
+  const team = !!site && site.role !== "viewer";
+  // Same key as the review screens, so the badge follows each approval.
+  const review = useQuery({
+    queryKey: ["workspace", site?.id, "review", ""],
+    enabled: team,
+    queryFn: () => api<TeamReview>(`properties/${site!.id}/workspace/review/?`),
+  });
+  const sectionItems = latestSections(saved.data).map((s) => ({
+    id: "section-" + s.id,
+    label: s.name,
+  }));
+  const health = {
+    title: "Site health",
+    items: [
+      { id: "health", label: "Crawl & indexing" },
+      { id: "vitals", label: "Core Web Vitals" },
+    ],
+  };
+  const business = {
+    title: "Business",
+    items: [{ id: "conversions", label: "Conversions (GA4)" }],
+  };
+  // A client sees the reporting screens and the work done for them.
+  const clientGroups: { title: string; items: Item[] }[] = [
+    { title: "Daily", items: [{ id: "overview", label: "Today" }] },
+    {
+      title: "Demand",
+      items: [
+        { id: "keywords", label: "Keywords" },
+        { id: "market", label: "Competitors" },
+      ],
+    },
+    ...(sectionItems.length ? [{ title: "Site sections", items: sectionItems }] : []),
+    health,
+    business,
+    {
+      title: "Your SEO work",
+      items: [{ id: "initiatives", label: "Recommendations" }],
+    },
+  ];
+  const teamGroups: { title: string; items: Item[] }[] = [
     { title: "Daily", items: [{ id: "overview", label: "Today" }] },
     {
       title: "Demand",
@@ -80,29 +128,26 @@ export function Shell({
         // Set askOrganiq to false to hide the chatbot.
         ...(askOrganiq ? [{ id: "investigations", label: "Ask organIQ" }] : []),
         { id: "brain", label: "organIQ Brain" },
+        {
+          id: "review",
+          label: "Review queue",
+          calm: true,
+          badge:
+            (team &&
+              review.data?.items?.filter((item) => item.status === "waiting").length) ||
+            undefined,
+        },
       ],
     },
     {
       title: "Site sections",
       items: [
-        ...latestSections(saved.data).map((s) => ({
-          id: "section-" + s.id,
-          label: s.name,
-        })),
+        ...sectionItems,
         { id: "sections", label: "Manage sections", quiet: true },
       ],
     },
-    {
-      title: "Site health",
-      items: [
-        { id: "health", label: "Crawl & indexing" },
-        { id: "vitals", label: "Core Web Vitals" },
-      ],
-    },
-    {
-      title: "Business",
-      items: [{ id: "conversions", label: "Conversions (GA4)" }],
-    },
+    health,
+    business,
     {
       title: "Actions",
       items: [
@@ -125,6 +170,7 @@ export function Shell({
       ],
     },
   ];
+  const groups = team ? teamGroups : clientGroups;
 
   function navigate(id: string) {
     drawer.current?.close();
@@ -174,7 +220,7 @@ export function Shell({
           {groups.map((group) => (
             <div key={group.title} className="oq-nav-group">
               <h2>{group.title}</h2>
-              {group.items.map(({ id, label, badge, quiet }) => (
+              {group.items.map(({ id, label, badge, calm, quiet }) => (
                 <button
                   key={id}
                   onClick={() => navigate(id)}
@@ -183,7 +229,10 @@ export function Shell({
                 >
                   <span>{label}</span>
                   {badge ? (
-                    <span className="oq-badge" aria-label={`${badge} open`}>
+                    <span
+                      className={"oq-badge" + (calm ? " amber" : "")}
+                      aria-label={`${badge} ${calm ? "waiting" : "open"}`}
+                    >
                       {badge}
                     </span>
                   ) : null}

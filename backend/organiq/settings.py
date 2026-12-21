@@ -121,6 +121,14 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 CELERY_TASK_IGNORE_RESULT = True
+# Without Redis there is no Celery beat, so the web process runs the daily job
+# itself, once a day after ORGANIQ_DAILY_AT (India time, 09:30 unless set).
+# ORGANIQ_SCHEDULER=0 turns that off, for when cron runs `manage.py daily_run`.
+DAILY_SCHEDULER = (
+    not TESTING and not REDIS_URL and os.getenv("ORGANIQ_SCHEDULER", "1") != "0"
+)
+# The agency whose team reviews organIQ's text before a client sees it.
+AGENCY_NAME = os.getenv("AGENCY_NAME", "PerformAce")
 USE_TZ = True
 TIME_ZONE = "UTC"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

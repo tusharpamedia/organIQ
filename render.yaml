@@ -29,6 +29,9 @@ services:
         value: "2000"
       - key: DB_POOL_SIZE
         value: "2"
+      # India time of the daily run: sync, alerts and the text for review.
+      - key: ORGANIQ_DAILY_AT
+        value: "09:30"
       - key: DJANGO_SECRET_KEY
         sync: false
       - key: NEON_DB_URI

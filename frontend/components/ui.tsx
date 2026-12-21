@@ -248,8 +248,10 @@ export function Kpi({
   delta,
   deltaClass = "dq-flat",
   note,
+  foot,
   small,
   loading,
+  onClick,
 }: {
   label: ReactNode;
   value: number | null | undefined;
@@ -257,18 +259,29 @@ export function Kpi({
   delta?: ReactNode;
   deltaClass?: string;
   note?: ReactNode;
+  /** A second reading under a hairline, such as CTR under clicks. */
+  foot?: ReactNode;
   small?: boolean;
   loading?: boolean;
+  onClick?: () => void;
 }) {
-  return (
-    <Card lift>
+  const body = (
+    <>
       <Lbl>{label}</Lbl>
       <div className={"dq-kpi-value" + (small ? " small" : "")}>
         {loading ? "…" : <CountUp value={value} format={format} />}
       </div>
       {delta && <div className={"dq-kpi-delta " + deltaClass}>{delta}</div>}
       {note && <div className="dq-kpi-note">{note}</div>}
-    </Card>
+      {foot && <div className="dq-kpi-foot">{foot}</div>}
+    </>
+  );
+  return onClick ? (
+    <button type="button" className="dq-card dq-reveal lift dq-kpi-link" onClick={onClick}>
+      {body}
+    </button>
+  ) : (
+    <Card lift>{body}</Card>
   );
 }
 /** A text headline in a summary card, for values that are not plain numbers. */
@@ -412,7 +425,13 @@ export function Sparkline({
     </svg>
   );
 }
-export type Series = { name: string; color: string; values: (number | null)[] };
+export type Series = {
+  name: string;
+  color: string;
+  values: (number | null)[];
+  /** Drawn faint and dotted: an earlier period laid under the current one. */
+  faded?: boolean;
+};
 export type Marker = { index: number; label: string; color: string };
 /** Line chart drawn on the design's 900 × 200 canvas, with a hover readout. */
 export function LineChart({
@@ -487,14 +506,26 @@ export function LineChart({
             </text>
           </g>
         ))}
-        {series.map((s) => (
-          <path key={s.name} className="line" d={line(s.values)} stroke={s.color} pathLength={1} />
-        ))}
+        {series.map((s) =>
+          s.faded ? (
+            <path
+              key={s.name}
+              d={line(s.values)}
+              stroke={s.color}
+              fill="none"
+              strokeOpacity={0.4}
+              strokeWidth={1.75}
+              strokeDasharray="2 3"
+            />
+          ) : (
+            <path key={s.name} className="line" d={line(s.values)} stroke={s.color} pathLength={1} />
+          ),
+        )}
         {hover != null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={T} y2={B} stroke="#9CA3AF" />
             {series.map((s) =>
-              s.values[hover] == null ? null : (
+              s.faded || s.values[hover] == null ? null : (
                 <circle key={s.name} cx={x(hover)} cy={y(s.values[hover]!)} r="4" fill="#fff" stroke={s.color} strokeWidth="2" />
               ),
             )}
@@ -517,7 +548,7 @@ export function LineChart({
         >
           <b>{labels[hover]}</b>
           {series.map((s) => (
-            <div key={s.name}>
+            <div key={s.name} style={s.faded ? { opacity: 0.65 } : undefined}>
               <i style={{ background: s.color }} />
               {s.name}: {s.values[hover] == null ? "—" : format(s.values[hover]!)}
             </div>

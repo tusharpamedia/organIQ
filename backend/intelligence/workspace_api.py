@@ -28,7 +28,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from .access import require_role
+from . import review
+from .access import require_role, role_for
 from .api import member_properties, report_filters, MODULES
 from .models import (
     AlertEvent,
@@ -203,6 +204,40 @@ class BackfillFields(s.Serializer):
     end = s.DateField()
 
 
+class ReviewAction(s.Serializer):
+    action = s.ChoiceField(
+        choices=["approve", "approve_all", "team", "reopen", "write", "rule"]
+    )
+    id = s.IntegerField(min_value=1, required=False)
+    content = s.DictField(
+        child=s.CharField(max_length=600, allow_blank=True), required=False
+    )
+    family = s.ChoiceField(choices=list(review.FAMILIES), required=False)
+    enabled = s.BooleanField(required=False)
+
+
+class QuestionFields(s.Serializer):
+    text = s.CharField(max_length=1000)
+
+
+class ReplyFields(s.Serializer):
+    id = s.IntegerField(min_value=1)
+    reply = s.CharField(max_length=2000)
+
+
+# What a client login may not read: the team's working screens.
+TEAM_ONLY = (
+    "alerts",
+    "rules",
+    "suggestions",
+    "brief",
+    "cases",
+    "reviews",
+    "members",
+    "annotations",
+)
+
+
 def validated(cls, data):
     obj = cls(data=data)
     obj.is_valid(raise_exception=True)
@@ -331,8 +366,16 @@ class WorkspaceView(APIView):
 
     def get(self, request, pk, resource):
         p = get_object_or_404(member_properties(request.user), pk=pk)
+        client = role_for(p, request.user) == "viewer"
+        if client and resource in TEAM_ONLY:
+            raise PermissionDenied("This is only available to the SEO team.")
+        if resource == "review":
+            # A client login gets its own version, never the queue.
+            return Response(review.client_view(p) if client else review.team_view(p))
+        if resource == "questions":
+            return Response(review.question_rows(p, client))
         f = (
-            report_filters(p, request.query_params)
+            report_filters(p, request.query_params, request.user)
             if resource in ("quality", "comparisons", "markers", "section")
             else None
         )
@@ -562,7 +605,36 @@ class WorkspaceView(APIView):
     def post(self, request, pk, resource):
         p = get_object_or_404(member_properties(request.user), pk=pk)
         user = request.user
+        if resource == "questions":
+            # The one thing a client login may send: a question to the team.
+            if role_for(p, user) == "viewer":
+                text = validated(QuestionFields, request.data)["text"]
+                item = review.ask(p, user, text)
+                audit(p, user, "question.asked", id=item)
+                return Response({"id": item}, status=201)
+            item = review.answer(p, user, validated(ReplyFields, request.data))
+            audit(p, user, "question.answered", id=item)
+            return Response({"id": item})
         require_role(p, user, admin=resource in ("roles", "invitations", "backfill"))
+        if resource == "review":
+            data = validated(ReviewAction, request.data)
+            if data["action"] == "write":
+                written = review.write_daily(p)
+                audit(p, user, "review.written", items=len(written))
+                return Response({"items": len(written)})
+            if data["action"] == "rule":
+                # Only the workspace admin, the SEO lead, changes a rule.
+                require_role(p, user, admin=True)
+                review.set_rule(p, data)
+                audit(p, user, "review.rule", family=data["family"], enabled=data["enabled"])
+                return Response({"family": data["family"]})
+            if data["action"] == "approve_all":
+                approved = review.approve_all(p, user)
+                audit(p, user, "review.approve_all", items=approved)
+                return Response({"items": approved})
+            item = review.decide(p, user, data)
+            audit(p, user, "review." + data["action"], id=item.pk, slot=item.slot, edited=item.edited)
+            return Response({"id": item.pk, "status": item.status})
         if resource == "sitemaps":
             try:
                 result = fetch(
