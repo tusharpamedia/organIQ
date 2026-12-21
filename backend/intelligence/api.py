@@ -16,7 +16,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from .access import require_role
+from . import review
+from .access import require_role, role_for
 from .analytics import (
     CACHE,
     REPORT_MODULES,
@@ -68,7 +69,12 @@ class SessionView(APIView):
             props, data["properties"] = accessible_sites(request.user)
             target = request.query_params.get("property")
             prop = next((p for p in props if not target or str(p.pk) == target), None)
-            if prop and request.query_params.get("dashboard") == "overview":
+            if (
+                prop
+                and request.query_params.get("dashboard") == "overview"
+                # A client's overview is its approved version, read on its own.
+                and role_for(prop, request.user) != "viewer"
+            ):
                 filters = default_filters(prop, (prop.search_types or ["web"])[0])
                 signature = report_signature(prop, filters, "overview")
                 saved = cache.get(CACHE + signature)
@@ -249,7 +255,8 @@ class FilterFields(serializers.Serializer):
     ranks = serializers.IntegerField(min_value=0, max_value=20, required=False)
 
 
-def report_filters(p, params):
+def report_filters(p, params, user=None):
+    """Validated filters. With a client's user, dates stay inside its version."""
     fields = FilterFields(data=params)
     unknown = set(params) - fields.fields.keys() - {"format"}
     if unknown:
@@ -263,6 +270,8 @@ def report_filters(p, params):
         )
         | fields.validated_data
     )
+    if user is not None and role_for(p, user) == "viewer":
+        f = review.limit_to_published(p, f, fields.validated_data)
     if f.get("section"):
         get_object_or_404(Section, prop=p, pk=f["section"])
     f["country"] = f["country"].lower()
@@ -359,7 +368,15 @@ class ReportView(APIView):
         p = get_object_or_404(member_properties(request.user), pk=pk)
         if module not in MODULES:
             return Response({"detail": "Unknown module."}, status=404)
-        f = report_filters(p, request.query_params)
+        f = report_filters(p, request.query_params, request.user)
+        if module == "overview" and role_for(p, request.user) == "viewer":
+            # A client's Today is its version's own report, as it was written.
+            saved = review.client_report(p)
+            plain = review.limit_to_published(
+                p, default_filters(p, f["search_type"])
+            )
+            if saved is not None and f == plain:
+                return Response({**saved, "insight_signature": None})
         windows = [(f["start"], f["end"])]
         if f["comparison"] != "none":
             windows.extend(comparison_windows(f))
@@ -451,7 +468,7 @@ class Ga4View(APIView):
     )
     def get(self, request, pk):
         prop = get_object_or_404(member_properties(request.user), pk=pk)
-        filters = report_filters(prop, request.query_params)
+        filters = report_filters(prop, request.query_params, request.user)
         try:
             return Response(organic_applications(prop, filters["start"], filters["end"]))
         except SourceError as exc:

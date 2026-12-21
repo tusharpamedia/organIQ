@@ -895,6 +895,12 @@ def build_report(prop, f, module):
             prop, f, period, prior, comparable, trends, scoped
         ),
         "losses": explore.explain_losses(prop, f, declining, links, prior, scoped),
+        "gains": explore.explain_gains(
+            prop,
+            sorted(
+                (p for p in pages if (p["delta"] or 0) > 0), key=lambda r: -r["delta"]
+            )[:5],
+        ),
         "actions": selected[:4],
         "alert_count": len(alerts),
         "action_count": len(selected),

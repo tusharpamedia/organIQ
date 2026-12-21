@@ -42,7 +42,8 @@ def dispatch(task, *args):
     ).start()
 
 
-def queue_refresh(prop, start=None, end=None):
+def queue_refresh(prop, start=None, end=None, run=True):
+    """Claim the property's one refresh. With run off, the caller runs it itself."""
     with transaction.atomic():
         prop = Property.objects.select_for_update().get(pk=prop.pk)
         active = Refresh.objects.filter(prop=prop, status__in=["queued", "running"])
@@ -57,6 +58,8 @@ def queue_refresh(prop, start=None, end=None):
                 )
             return job
         job = Refresh.objects.create(prop=prop, backfill_start=start, backfill_end=end)
+    if not run:
+        return job
     try:
         dispatch(sync_property, str(job.pk))
     except Exception:
@@ -310,7 +313,7 @@ def sync_gsc(job, pool):
 
 
 @shared_task
-def sync_property(job_id):
+def sync_property(job_id, inline=False):
     if not Refresh.objects.filter(pk=job_id, status="queued").update(
         status="running", touched=timezone.now()
     ):
@@ -370,7 +373,23 @@ def sync_property(job_id):
 
         prop.refresh_from_db()
         prepare_reports(prop)
-        dispatch(daily_for_property, prop.pk)
+        if inline:
+            daily_for_property(prop.pk)
+        else:
+            dispatch(daily_for_property, prop.pk)
+
+
+def run_daily(prop):
+    """One property's morning run, start to finish, in this process.
+
+    Reads the latest days from the sources, prepares the default reports, checks
+    the alert rules, and writes today's text into the review queue. It is what a
+    scheduled run does when there is no queue to hand the steps to.
+    """
+    job = queue_refresh(prop, run=False)
+    sync_property(str(job.pk), inline=True)
+    job.refresh_from_db()
+    return job
 
 
 @shared_task
@@ -449,5 +468,9 @@ def morning_briefs():
 @shared_task
 def daily_for_property(pk):
     from .monitoring import generate_daily
+    from .review import write_daily
 
-    generate_daily(Property.objects.get(pk=pk))
+    prop = Property.objects.get(pk=pk)
+    generate_daily(prop)
+    # Today's text is written once the alerts and the brief are up to date.
+    write_daily(prop)

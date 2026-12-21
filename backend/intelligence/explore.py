@@ -238,6 +238,41 @@ def explain_losses(prop, f, pages, links, prior, scoped):
     return result
 
 
+def explain_gains(prop, pages):
+    """Name the likely cause for each page that gained clicks."""
+    section_of = section_matcher(Section.objects.filter(prop=prop).order_by("-version"))
+    result = []
+    for page in pages:
+        position, old_position = page["position"], page["prev_position"]
+        seen, old_seen = page["impressions"], page["prev_impressions"]
+        rate, old_rate = page["ctr"], page["prev_ctr"]
+        if (
+            position is not None
+            and old_position is not None
+            and old_position - position >= RANK_MOVE
+        ):
+            kind, cause = "rankings", "Higher rankings"
+        elif old_seen and seen >= 1.1 * old_seen:
+            kind, cause = "demand", "More searches"
+        elif rate is not None and old_rate is not None and rate > old_rate:
+            kind, cause = "ctr", "Higher CTR, same rank"
+        elif not old_seen:
+            kind, cause = "new", "New in search results"
+        else:
+            kind, cause = "mixed", "No single cause"
+        result.append(
+            {
+                "name": page["name"],
+                "section": section_of(page["name"]),
+                "delta": page["delta"],
+                "clicks": page["clicks"],
+                "kind": kind,
+                "cause": cause,
+            }
+        )
+    return result
+
+
 def is_brand(name, brand):
     """True for the brand name, including spaced spellings such as "found it"."""
     return bool(brand) and brand in name.lower().replace(" ", "")

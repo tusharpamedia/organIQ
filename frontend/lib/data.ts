@@ -55,6 +55,14 @@ export type Loss = {
   cause: string;
   check: string;
 };
+export type Gain = {
+  name: string;
+  section: string;
+  delta: number;
+  clicks: number;
+  kind: string;
+  cause: string;
+};
 export type Phrase = {
   label: string;
   clicks: (number | null)[];
@@ -147,6 +155,7 @@ export type Report = {
   trend_markers?: { id: number; day: string; title: string; kind?: string }[];
   drivers?: Driver[];
   losses?: Loss[];
+  gains?: Gain[];
   summary?: KeywordSummary | OpportunitySummary;
   ctr_curve?: (number | null)[];
   outliers?: {
@@ -210,6 +219,10 @@ export const modules: Record<string, [string, string]> = {
   investigations: [
     "Ask organIQ",
     "Ask about the dates and section you selected. Numbers come from stored Search Console evidence.",
+  ],
+  review: [
+    "Review queue",
+    "Approve organIQ's daily text before the client sees it.",
   ],
   brain: [
     "organIQ Brain",

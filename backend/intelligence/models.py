@@ -269,3 +269,64 @@ class DailyBrief(models.Model):
 
     class Meta:
         unique_together = [("prop", "day")]
+
+
+class ReviewItem(models.Model):
+    """One piece of organIQ's daily text. A client sees it only once approved."""
+
+    prop = models.ForeignKey(Property, on_delete=models.CASCADE)
+    day = models.DateField()  # The day it was written, India time.
+    slot = models.CharField(max_length=80)  # Where it shows, such as today.verdict.
+    family = models.CharField(max_length=12)  # Its auto-approve family, or "review".
+    reason = models.CharField(max_length=200)
+    note = models.TextField(blank=True)  # The team note it disagrees with, if any.
+    content = models.JSONField(encoder=DjangoJSONEncoder)
+    # waiting, approved (by a person), auto (by a rule) or team (kept from the client).
+    status = models.CharField(max_length=8, default="waiting")
+    edited = models.BooleanField(default=False)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL
+    )
+    decided = models.DateTimeField(null=True)
+    written = models.DateTimeField()
+
+    class Meta:
+        unique_together = [("prop", "day", "slot")]
+
+
+class AutoApprove(models.Model):
+    """A family of text the team lets through without review."""
+
+    prop = models.ForeignKey(Property, on_delete=models.CASCADE)
+    family = models.CharField(max_length=12)
+    enabled = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = [("prop", "family")]
+
+
+class ClientQuestion(WorkspaceRecord):
+    """A question the client sent to the SEO team from Today."""
+
+    text = models.TextField()
+    reply = models.TextField(blank=True)
+    replied_by = models.CharField(max_length=150, blank=True)
+    replied = models.DateTimeField(null=True)
+
+
+class Edition(models.Model):
+    """One morning's version: its dates, and the report its text was written from.
+
+    A client is shown the newest edition whose verdict is approved, numbers and
+    text together, so both always describe the same days.
+    """
+
+    prop = models.ForeignKey(Property, on_delete=models.CASCADE)
+    day = models.DateField()  # The morning it was written, India time.
+    start = models.DateField()
+    end = models.DateField()
+    report = models.JSONField(encoder=DjangoJSONEncoder)
+    written = models.DateTimeField()
+
+    class Meta:
+        unique_together = [("prop", "day")]

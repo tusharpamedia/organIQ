@@ -105,6 +105,82 @@ export type Note = {
   created: string;
 };
 
+/** One piece of organIQ's daily text: a verdict or a signal. */
+export type ReviewContent = {
+  verdict?: string;
+  next?: string;
+  headline?: string;
+  detail?: string;
+  tag?: string;
+  source?: string;
+  spark?: number[];
+  spark_note?: string;
+  impact?: string;
+  confidence?: number;
+  start?: string;
+  end?: string;
+};
+export type ReviewText = {
+  id: number;
+  kind: "verdict" | "signal";
+  day: string;
+  content: ReviewContent;
+};
+export type QueueItem = ReviewText & {
+  slot: string;
+  family: string;
+  reason: string;
+  note: string;
+  status: "waiting" | "approved" | "auto" | "team";
+  edited: boolean;
+  written: string;
+  decided: string | null;
+  decided_by: string | null;
+};
+/** What a client login is shown: approved text only. */
+export type ClientReview = {
+  agency: string;
+  /** The morning the shown version was written, and the days it is about. */
+  day: string | null;
+  start: string | null;
+  end: string | null;
+  verdict: ReviewText | null;
+  signals: ReviewText[];
+  pending: boolean;
+};
+export type Question = {
+  id: number;
+  text: string;
+  reply: string;
+  replied: string | null;
+  created: string;
+  replied_by?: string;
+  actor__username?: string | null;
+};
+export type ReviewRule = {
+  family: string;
+  label: string;
+  detail: string;
+  enabled: boolean;
+  eligible: boolean;
+};
+/** The team's queue: the latest written text and what the client sees. */
+export type TeamReview = {
+  day: string | null;
+  start: string | null;
+  end: string | null;
+  today: string;
+  written: string | null;
+  items: QueueItem[];
+  client: ClientReview;
+  client_day: string | null;
+  client_name: string;
+  agency: string;
+  rules: ReviewRule[];
+  median_minutes: number | null;
+  questions: Question[];
+};
+
 /** Read one workspace resource for a property. */
 export function useResource<T>(
   site: number,
