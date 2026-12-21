@@ -385,7 +385,7 @@ class ReportView(APIView):
         except SourceError as exc:
             return Response({"detail": str(exc)}, status=503)
         p.refresh_from_db()
-        report = cached_report(p, f, module)
+        report = cached_report(p, f, module, stale=True)
         if module == "overview":
             report = overview_with_signature(p, f, report)
         return Response(report)

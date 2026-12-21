@@ -2,15 +2,28 @@
 
 import hashlib
 import json
+import logging
 import statistics
+import threading
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.core.cache import cache
+from django.db import close_old_connections
 from django.db.models import Max, Q, Sum
 
 from . import explore
-from .models import Annotation, Fact, Market, Partition, PreparedReport, Section
+from .models import (
+    Annotation,
+    Fact,
+    Market,
+    Partition,
+    PreparedReport,
+    Property,
+    Section,
+)
+
+log = logging.getLogger(__name__)
 
 CACHE = "organiq:v3:"
 
@@ -952,26 +965,65 @@ def report_signature(prop, f, module):
     return hashlib.sha256(signature.encode()).hexdigest()
 
 
-def cached_report(prop, f, module):
+def cached_report(prop, f, module, stale=False):
+    """The report for these filters, from the cache, the saved copy, or a build.
+
+    With stale on, a saved default report that predates the latest data is
+    returned as it is, marked stale, while a background thread prepares the
+    current one. A dashboard request then never waits for a full build.
+    """
     signature = report_signature(prop, f, module)
+    key = CACHE + signature
+    report = cache.get(key)
+    if report is not None:
+        return report
+    if f == default_filters(prop):
+        saved = (
+            PreparedReport.objects.filter(prop=prop, module=module)
+            .values_list("signature", "payload")
+            .first()
+        )
+        if saved and saved[0] == signature:
+            cache.set(key, saved[1], 900)
+            return saved[1]
+        if saved and stale:
+            prepare_in_background(prop.pk)
+            return {**saved[1], "stale": True}
+    report = build_report(prop, f, module)
+    cache.set(key, report, 900)
+    return report
 
-    def read():
-        if f == default_filters(prop):
-            saved = (
-                PreparedReport.objects.filter(
-                    prop=prop, module=module, signature=signature
-                )
-                .values_list("payload", flat=True)
-                .first()
-            )
-            if saved is not None:
-                return saved
-        return build_report(prop, f, module)
 
-    return cache.get_or_set(CACHE + signature, read, timeout=900)
+def prepare_in_background(prop_id):
+    """Prepare the default reports off the request, one run at a time."""
+    lock = f"organiq:preparing:{prop_id}"
+    if not cache.add(lock, 1, 3600):
+        return
+
+    def work():
+        close_old_connections()
+        try:
+            prepare_reports(Property.objects.get(pk=prop_id))
+        except Exception:
+            log.exception("Preparing reports failed for property %s", prop_id)
+        finally:
+            cache.delete(lock)
+            close_old_connections()
+
+    threading.Thread(target=work, daemon=True).start()
 
 
 def prepare_reports(prop):
+    """Save the default reports. Runs again if the data moved while it worked."""
+    for _ in range(3):
+        built = prop.generation
+        prepare_once(prop)
+        prop.refresh_from_db(fields=["generation"])
+        if prop.generation == built:
+            break
+
+
+def prepare_once(prop):
     f = default_filters(prop)
     for module in REPORT_MODULES:
         signature = report_signature(prop, f, module)

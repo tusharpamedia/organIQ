@@ -8,7 +8,12 @@ from django.test import Client as Browser
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .analytics import build_report, cached_report, default_filters
+from .analytics import (
+    build_report,
+    cached_report,
+    default_filters,
+    report_signature,
+)
 from .models import Client, Fact, Market, Property, Refresh
 from .providers import SourceError, report
 from .tasks import merge_seed_rows, queue_refresh, save_partition, sync_property
@@ -428,6 +433,56 @@ class AnalyticsTests(TestCase):
         self.prop.refresh_from_db()
         self.assertEqual(
             cached_report(self.prop, defaults, "overview")["metrics"]["clicks"], 0
+        )
+
+    def test_dashboard_gets_the_saved_report_while_a_new_one_is_prepared(self):
+        from .analytics import prepare_reports
+
+        prepare_reports(self.prop)
+        save_partition(self.job, DAY, "web", {"totals": [], "detail": []})
+        self.prop.refresh_from_db()
+        cache.clear()
+        defaults = default_filters(self.prop)
+        with (
+            patch(
+                "intelligence.analytics.build_report",
+                side_effect=AssertionError("should not build during the request"),
+            ),
+            patch("intelligence.analytics.prepare_in_background") as prepare,
+        ):
+            report = cached_report(self.prop, defaults, "overview", stale=True)
+        self.assertEqual(report["metrics"]["clicks"], 60)
+        self.assertTrue(report["stale"])
+        prepare.assert_called_once_with(self.prop.pk)
+        prepare_reports(self.prop)
+        cache.clear()
+        fresh = cached_report(self.prop, defaults, "overview", stale=True)
+        self.assertEqual(fresh["metrics"]["clicks"], 0)
+        self.assertNotIn("stale", fresh)
+
+    def test_reports_are_prepared_again_when_data_moves_meanwhile(self):
+        from .analytics import prepare_once, prepare_reports
+        from .models import PreparedReport, Property
+
+        moved = []
+
+        def build_then_move(prop):
+            prepare_once(prop)
+            if not moved:
+                moved.append(1)
+                Property.objects.filter(pk=prop.pk).update(
+                    generation=prop.generation + 1
+                )
+
+        with patch(
+            "intelligence.analytics.prepare_once", side_effect=build_then_move
+        ) as once:
+            prepare_reports(self.prop)
+        self.assertEqual(once.call_count, 2)
+        self.prop.refresh_from_db()
+        self.assertEqual(
+            PreparedReport.objects.get(prop=self.prop, module="overview").signature,
+            report_signature(self.prop, default_filters(self.prop), "overview"),
         )
 
     def test_omitted_queries_do_not_create_false_traffic_losses(self):
